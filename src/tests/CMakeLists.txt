@@ -64,6 +64,9 @@ target_link_libraries(livekit_test_common INTERFACE
   $<$<PLATFORM_ID:Windows>:ws2_32>
 )
 
+# Standalone interactive testers; these are not registered with CTest.
+add_subdirectory(manual)
+
 # ============================================================================
 # Benchmark Utilities (shared by all test types)
 # ============================================================================
