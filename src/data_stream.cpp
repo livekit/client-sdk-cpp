@@ -20,10 +20,13 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <future>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "ffi_client.h"
 #include "livekit/local_participant.h"
@@ -207,7 +210,26 @@ private:
 } // namespace
 
 struct TextStreamReader::Impl : ReaderState<std::string> {};
-struct ByteStreamReader::Impl : ReaderState<std::vector<std::uint8_t>> {};
+struct ByteStreamReader::Impl : ReaderState<std::vector<std::uint8_t>> {
+  enum class Consumer { kNone, kReader, kFile, kDiscarded };
+
+  /// Guards the one-time choice of how the stream is consumed.
+  std::mutex consume_mutex;
+  /// Owned FFI reader handle, until something consumes or drops it.
+  std::uint64_t unread_handle = 0;
+  Consumer consumer = Consumer::kNone;
+
+  /// Claims the stream for @p who. Returns the unread handle (0 if there is
+  /// none) when the stream was unclaimed; std::nullopt if already claimed.
+  std::optional<std::uint64_t> claim(Consumer who) {
+    const std::scoped_lock<std::mutex> lock(consume_mutex);
+    if (consumer != Consumer::kNone) {
+      return std::nullopt;
+    }
+    consumer = who;
+    return std::exchange(unread_handle, 0);
+  }
+};
 
 TextStreamReader::TextStreamReader(TextStreamInfo info) : info_(std::move(info)), impl_(std::make_unique<Impl>()) {}
 
@@ -245,7 +267,34 @@ void TextStreamReader::close() {
 
 ByteStreamReader::ByteStreamReader(ByteStreamInfo info) : info_(std::move(info)), impl_(std::make_unique<Impl>()) {}
 
-ByteStreamReader::~ByteStreamReader() = default;
+ByteStreamReader::~ByteStreamReader() {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  // Nobody consumed the stream: release it so the SDK core stops buffering.
+  if (const auto handle = impl_->claim(Impl::Consumer::kDiscarded); handle && *handle != 0) {
+    (void)dropFfiHandle(*handle);
+  }
+}
+
+void ByteStreamReader::attachUnreadHandle(std::uint64_t handle) {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  const std::scoped_lock<std::mutex> lock(impl_->consume_mutex);
+  impl_->unread_handle = handle;
+}
+
+void ByteStreamReader::startReading() {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  const auto handle = impl_->claim(Impl::Consumer::kReader);
+  if (!handle || *handle == 0) {
+    return;
+  }
+  try {
+    // Consumes the handle; chunks then arrive through the Room.
+    FfiClient::instance().byteStreamReadIncremental(*handle);
+  } catch (const std::exception& e) {
+    (void)dropFfiHandle(*handle);
+    impl_->end({}, std::string(e.what()));
+  }
+}
 
 void ByteStreamReader::onChunkReceived(std::vector<std::uint8_t> bytes) {
   validateReaderState(impl_.get(), "ByteStreamReader");
@@ -260,6 +309,7 @@ void ByteStreamReader::onStreamEnded(const std::map<std::string, std::string>& a
 
 bool ByteStreamReader::readNext(std::vector<std::uint8_t>& out) {
   validateReaderState(impl_.get(), "ByteStreamReader");
+  startReading();
   return impl_->next(out, info_, "ByteStreamReader");
 }
 
@@ -272,8 +322,47 @@ std::vector<std::uint8_t> ByteStreamReader::readAll() {
   return result;
 }
 
+std::string ByteStreamReader::writeToFile(const std::optional<std::string>& directory,
+                                          const std::optional<std::string>& name_override) {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  if (isOnFfiCallbackThread()) {
+    // The result arrives on this same thread, so waiting here would deadlock.
+    throw DataStreamError("ByteStreamReader::writeToFile cannot be called on the SDK event thread");
+  }
+  const auto handle = impl_->claim(Impl::Consumer::kFile);
+  if (!handle) {
+    throw DataStreamError("ByteStreamReader::writeToFile: the stream was already read or closed");
+  }
+  if (*handle == 0) {
+    throw DataStreamError("ByteStreamReader::writeToFile: the stream is not available");
+  }
+
+  try {
+    std::future<std::string> written;
+    try {
+      written = FfiClient::instance().byteStreamWriteToFileAsync(*handle, directory, name_override);
+    } catch (...) {
+      // The request never reached the SDK core, so the handle is still ours.
+      (void)dropFfiHandle(*handle);
+      throw;
+    }
+    std::string path = written.get();
+    impl_->end({}, std::nullopt);
+    return path;
+  } catch (const DataStreamError& e) {
+    impl_->end({}, std::string(e.what()));
+    throw;
+  } catch (const std::exception& e) {
+    impl_->end({}, std::string(e.what()));
+    throw DataStreamError(e.what());
+  }
+}
+
 void ByteStreamReader::close() {
   validateReaderState(impl_.get(), "ByteStreamReader");
+  if (const auto handle = impl_->claim(Impl::Consumer::kDiscarded); handle && *handle != 0) {
+    (void)dropFfiHandle(*handle);
+  }
   impl_->close();
 }
 

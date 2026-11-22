@@ -367,7 +367,9 @@ private:
   std::unordered_map<std::string, TextStreamHandler> text_stream_handlers_;
   std::unordered_map<std::string, ByteStreamHandler> byte_stream_handlers_;
   // Applications own incoming readers; routing must not keep ignored or closed
-  // readers and their buffered data alive until a remote EOS.
+  // readers and their buffered data alive until a remote EOS. This matters
+  // most for byte streams, which are consumed lazily (read, or written to a
+  // file), so a reader nobody keeps must be free to go away and release it.
   using TextStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<TextStreamReader>>;
   using ByteStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<ByteStreamReader>>;
   TextStreamReaderMap text_stream_readers_;
