@@ -490,6 +490,24 @@ TEST_F(DataStreamE2ETest, SendAfterDisconnectThrows) {
 // Receive-side behaviour
 // ---------------------------------------------------------------------------
 
+TEST_F(DataStreamE2ETest, ReceiveSizeLimitEndsStreamWithError) {
+  const auto topic = makeTopic("size_limit");
+  std::vector<TestRoomConnectionOptions> configs(2);
+  configs[1].room_options.data_stream.max_payload_byte_length = 1000;
+  auto rooms = testRooms(configs);
+
+  TextStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamTextOptions options;
+  options.topic = topic;
+  (void)lockLocalParticipant(*rooms[0])->sendText(compressibleText(50 * 1024), options);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
+  ASSERT_TRUE(collector.error().has_value()) << "an oversized stream must surface an error";
+  EXPECT_NE(collector.error()->find("payload exceeds maximum size"), std::string::npos) << *collector.error();
+}
+
 TEST_F(DataStreamE2ETest, TrailerAttributesAreMergedIntoInfo) {
   const auto topic = makeTopic("trailer_attrs");
   auto rooms = testRooms(2);

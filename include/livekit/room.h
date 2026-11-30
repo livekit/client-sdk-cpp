@@ -73,6 +73,15 @@ struct RtcConfig {
   std::vector<IceServer> ice_servers;
 };
 
+/// @brief Data stream settings applied when connecting.
+struct DataStreamOptions {
+  /// Maximum number of (decompressed) bytes accepted per incoming data stream.
+  /// A stream that exceeds it ends with a DataStreamError on the reader.
+  ///
+  /// If unset, the SDK default (5 GB) is used.
+  std::optional<std::uint64_t> max_payload_byte_length;
+};
+
 /// Top-level room connection options.
 struct RoomOptions {
   /// If true (default), automatically subscribe to all remote tracks.
@@ -126,6 +135,9 @@ struct RoomOptions {
   ///
   /// If unset, the Rust SDK default is used.
   std::optional<std::chrono::milliseconds> connect_timeout;
+
+  /// Data stream settings, such as the incoming stream size limit.
+  DataStreamOptions data_stream;
 
   /// @cond
   /// Additional LiveKit SDKs layered on top of this one, reported to the server
@@ -369,7 +381,10 @@ private:
   // Active incoming stream readers, keyed by FFI reader handle id. A reader is
   // removed when its end-of-stream event arrives or the room shuts down.
   using TextStreamReaderMap = std::unordered_map<std::uint64_t, std::shared_ptr<TextStreamReader>>;
-  using ByteStreamReaderMap = std::unordered_map<std::uint64_t, std::shared_ptr<ByteStreamReader>>;
+  // Byte readers are held weakly: a byte stream is consumed lazily (read or
+  // written to a file), so a reader nobody keeps must be free to go away and
+  // release its stream.
+  using ByteStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<ByteStreamReader>>;
   TextStreamReaderMap text_stream_readers_;
   ByteStreamReaderMap byte_stream_readers_;
   // The E2EE manager is owned by the room and is not shared with other objects.
