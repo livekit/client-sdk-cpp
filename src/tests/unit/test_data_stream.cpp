@@ -17,9 +17,49 @@
 #include <gtest/gtest.h>
 #include <livekit/data_stream.h>
 
+#include <chrono>
+#include <future>
+#include <thread>
 #include <type_traits>
 
+#include "data_stream_proto_converter.h"
+#include "ffi_client.h"
+
+namespace livekit {
+
+/// Feeds synthetic FFI reader events into detached readers.
+struct DataStreamReaderTestAccess {
+  static void chunk(TextStreamReader& reader, std::string text) { reader.onChunkReceived(std::move(text)); }
+  static void chunk(ByteStreamReader& reader, std::vector<std::uint8_t> bytes) {
+    reader.onChunkReceived(std::move(bytes));
+  }
+  template <typename Reader>
+  static void end(Reader& reader, const std::map<std::string, std::string>& attributes = {},
+                  std::optional<std::string> error = std::nullopt) {
+    reader.onStreamEnded(attributes, std::move(error));
+  }
+};
+
+} // namespace livekit
+
 namespace livekit::test {
+
+using namespace std::chrono_literals;
+using Access = DataStreamReaderTestAccess;
+
+namespace {
+
+// The proto is built inside liblivekit, which carries its own protobuf copy
+// with a different hash seed; iterate instead of using Map::at() / find().
+std::map<std::string, std::string> attrs(const google::protobuf::Map<std::string, std::string>& in) {
+  std::map<std::string, std::string> out;
+  for (const auto& kv : in) {
+    out.emplace(kv.first, kv.second);
+  }
+  return out;
+}
+
+} // namespace
 
 TEST(DataStreamTest, TextStreamReaderConstructAndInfo) {
   TextStreamInfo info;
@@ -54,6 +94,168 @@ TEST(DataStreamTest, WriterTypesAreDerivedFromBase) {
   static_assert(std::is_base_of_v<BaseStreamWriter, TextStreamWriter>);
   static_assert(std::is_base_of_v<BaseStreamWriter, ByteStreamWriter>);
   EXPECT_GT(kStreamChunkSize, 0u);
+}
+
+// ---------------------------------------------------------------------------
+// Reader state machine (detached readers fed synthetic events)
+// ---------------------------------------------------------------------------
+
+TEST(DataStreamReaderTest, TextReaderDeliversChunksThenEnds) {
+  TextStreamReader reader(TextStreamInfo{});
+  Access::chunk(reader, "hello, ");
+  Access::chunk(reader, "world");
+  Access::end(reader);
+  EXPECT_EQ(reader.readAll(), "hello, world");
+
+  std::string out;
+  EXPECT_FALSE(reader.readNext(out)) << "readNext after the end keeps returning false";
+}
+
+TEST(DataStreamReaderTest, ByteReaderReadAllConcatenates) {
+  ByteStreamReader reader(ByteStreamInfo{});
+  Access::chunk(reader, std::vector<std::uint8_t>{1, 2});
+  Access::chunk(reader, std::vector<std::uint8_t>{3});
+  Access::end(reader);
+  EXPECT_EQ(reader.readAll(), (std::vector<std::uint8_t>{1, 2, 3}));
+}
+
+TEST(DataStreamReaderTest, EndAttributesAreMergedAfterEnd) {
+  TextStreamInfo info;
+  info.attributes = {{"header", "h"}, {"shared", "old"}};
+  TextStreamReader reader(info);
+  Access::chunk(reader, "x");
+  Access::end(reader, {{"trailer", "t"}, {"shared", "new"}});
+
+  std::string out;
+  ASSERT_TRUE(reader.readNext(out));
+  EXPECT_EQ(reader.info().attributes.count("trailer"), 0u) << "attributes are merged only once the end is reached";
+  EXPECT_FALSE(reader.readNext(out));
+  EXPECT_EQ(reader.info().attributes.at("header"), "h");
+  EXPECT_EQ(reader.info().attributes.at("trailer"), "t");
+  EXPECT_EQ(reader.info().attributes.at("shared"), "new");
+}
+
+TEST(DataStreamReaderTest, ErrorIsThrownAfterBufferedChunks) {
+  ByteStreamReader reader(ByteStreamInfo{});
+  Access::chunk(reader, std::vector<std::uint8_t>{42});
+  Access::end(reader, {}, std::string("stream closed abnormally: boom"));
+
+  std::vector<std::uint8_t> out;
+  ASSERT_TRUE(reader.readNext(out));
+  EXPECT_EQ(out, std::vector<std::uint8_t>{42});
+  try {
+    (void)reader.readNext(out);
+    FAIL() << "expected DataStreamError";
+  } catch (const DataStreamError& e) {
+    EXPECT_NE(std::string(e.what()).find("boom"), std::string::npos);
+  }
+  EXPECT_THROW((void)reader.readNext(out), DataStreamError) << "the error is sticky";
+}
+
+TEST(DataStreamReaderTest, ReadAllThrowsOnError) {
+  TextStreamReader reader(TextStreamInfo{});
+  Access::chunk(reader, "partial");
+  Access::end(reader, {}, std::string("Disconnected while receiving"));
+  EXPECT_THROW((void)reader.readAll(), DataStreamError);
+}
+
+TEST(DataStreamReaderTest, DataStreamErrorIsARuntimeError) {
+  TextStreamReader reader(TextStreamInfo{});
+  Access::end(reader, {}, std::string("boom"));
+  EXPECT_THROW((void)reader.readAll(), std::runtime_error);
+}
+
+TEST(DataStreamReaderTest, CloseWakesBlockedRead) {
+  auto reader = std::make_shared<TextStreamReader>(TextStreamInfo{});
+  auto result = std::async(std::launch::async, [reader] {
+    std::string out;
+    return reader->readNext(out);
+  });
+  EXPECT_EQ(result.wait_for(100ms), std::future_status::timeout) << "readNext should block with no data";
+
+  reader->close();
+  ASSERT_EQ(result.wait_for(5s), std::future_status::ready);
+  EXPECT_FALSE(result.get());
+}
+
+TEST(DataStreamReaderTest, CloseDiscardsBufferedDataAndIsIdempotent) {
+  ByteStreamReader reader(ByteStreamInfo{});
+  Access::chunk(reader, std::vector<std::uint8_t>{1});
+  reader.close();
+  reader.close();
+  Access::chunk(reader, std::vector<std::uint8_t>{2});
+  Access::end(reader, {}, std::string("ignored after close"));
+
+  std::vector<std::uint8_t> out;
+  EXPECT_FALSE(reader.readNext(out));
+  EXPECT_TRUE(reader.readAll().empty());
+}
+
+TEST(DataStreamReaderTest, TerminalErrorWakesBlockedRead) {
+  auto reader = std::make_shared<ByteStreamReader>(ByteStreamInfo{});
+  auto result = std::async(std::launch::async, [reader] { return reader->readAll(); });
+  EXPECT_EQ(result.wait_for(100ms), std::future_status::timeout);
+
+  Access::end(*reader, {}, std::string("Disconnected while receiving"));
+  ASSERT_EQ(result.wait_for(5s), std::future_status::ready);
+  EXPECT_THROW((void)result.get(), DataStreamError);
+}
+
+// ---------------------------------------------------------------------------
+// Option / info conversion
+// ---------------------------------------------------------------------------
+
+TEST(DataStreamConversionTest, TextInfoFromProto) {
+  proto::TextStreamInfo in;
+  in.set_stream_id("s1");
+  in.set_timestamp(99);
+  in.set_mime_type("text/plain");
+  in.set_topic("chat");
+  (*in.mutable_attributes())["k"] = "v";
+  in.add_attached_stream_ids("a1");
+  in.set_reply_to_stream_id("s0");
+
+  auto out = fromProto(in);
+  EXPECT_EQ(out.stream_id, "s1");
+  EXPECT_EQ(out.timestamp, 99);
+  EXPECT_EQ(out.mime_type, "text/plain");
+  EXPECT_EQ(out.topic, "chat");
+  EXPECT_EQ(out.attributes.at("k"), "v");
+  EXPECT_EQ(out.attachments, std::vector<std::string>{"a1"});
+  ASSERT_TRUE(out.reply_to_stream_id.has_value());
+  EXPECT_EQ(*out.reply_to_stream_id, "s0");
+  EXPECT_FALSE(out.size.has_value()) << "an absent total_length stays unset";
+
+  in.set_total_length(10);
+  in.clear_reply_to_stream_id();
+  out = fromProto(in);
+  ASSERT_TRUE(out.size.has_value());
+  EXPECT_EQ(*out.size, 10u);
+  EXPECT_FALSE(out.reply_to_stream_id.has_value());
+}
+
+TEST(DataStreamConversionTest, ByteInfoFromProto) {
+  proto::ByteStreamInfo in;
+  in.set_stream_id("s2");
+  in.set_timestamp(5);
+  in.set_mime_type("image/png");
+  in.set_topic("files");
+  in.set_name("a.png");
+  in.set_total_length(2048);
+
+  const auto out = fromProto(in);
+  EXPECT_EQ(out.stream_id, "s2");
+  EXPECT_EQ(out.mime_type, "image/png");
+  EXPECT_EQ(out.topic, "files");
+  EXPECT_EQ(out.name, "a.png");
+  ASSERT_TRUE(out.size.has_value());
+  EXPECT_EQ(*out.size, 2048u);
+}
+
+TEST(DataStreamSendTest, FfiHelpersThrowWhenNotInitialized) {
+  ASSERT_FALSE(FfiClient::instance().isInitialized());
+  EXPECT_THROW(FfiClient::instance().textStreamReadIncremental(1), std::runtime_error);
+  EXPECT_THROW(FfiClient::instance().byteStreamReadIncremental(1), std::runtime_error);
 }
 
 } // namespace livekit::test
