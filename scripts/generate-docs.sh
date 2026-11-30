@@ -147,6 +147,14 @@ text = re.sub(
     flags=re.DOTALL,
 )
 
+# Doxygen requires at least one cell per row in the ecosystem table.
+text = re.sub(
+    r"<!--BEGIN_REPO_NAV-->.*?<!--END_REPO_NAV-->",
+    lambda block: re.sub(r"<tr>\s*</tr>", "", block.group(0)),
+    text,
+    flags=re.DOTALL,
+)
+
 out_path.write_text(text, encoding="utf-8")
 PY
 
