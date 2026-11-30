@@ -36,6 +36,7 @@
 #include "livekit/local_data_track.h"
 #include "livekit/local_video_track.h"
 #include "livekit/participant.h"
+#include "livekit/room_event_types.h"
 #include "livekit/result.h"
 #include "livekit/room_event_types.h"
 #include "livekit/rpc_error.h"
@@ -47,6 +48,9 @@ struct ParticipantTrackPermission;
 
 class FfiClient;
 class Track;
+namespace detail {
+class StreamWriterRegistry;
+} // namespace detail
 class LocalTrackPublication;
 
 /// @brief Data passed to a registered RPC method handler.
@@ -76,6 +80,12 @@ public:
   LocalParticipant(FfiHandle handle, std::string sid, std::string name, std::string identity, std::string metadata,
                    std::unordered_map<std::string, std::string> attributes, ParticipantKind kind,
                    DisconnectReason reason);
+  ~LocalParticipant() override;
+
+  LocalParticipant(const LocalParticipant&) = delete;
+  LocalParticipant& operator=(const LocalParticipant&) = delete;
+  LocalParticipant(LocalParticipant&&) = delete;
+  LocalParticipant& operator=(LocalParticipant&&) = delete;
 
   /// Track publications for this participant, keyed by publication SID.
   ///
@@ -154,6 +164,47 @@ public:
   /// @throws DataStreamError if the file can't be read or the send fails, or
   ///         if the room is no longer connected or the SDK isn't initialized.
   ByteStreamInfo sendFile(const std::string& path, const std::string& topic, const SendByteOptions& options = {});
+
+  /// @brief Open a text stream for incremental writes.
+  ///
+  /// Blocks until the stream is open. Write with TextStreamWriter::write() and
+  /// finish with TextStreamWriter::close(). An incremental stream's content is
+  /// not known when it opens, so it is never compressed. Use sendText() when
+  /// the whole text is available up front.
+  ///
+  /// @note Blocks the calling thread, as do the returned writer's write() and
+  ///       close(). Do not call them from a stream handler or a RoomDelegate
+  ///       callback: those run on the SDK's event thread, and blocking it
+  ///       stalls room event delivery. Hand the work to another thread.
+  ///
+  /// @param topic   Topic receivers route on. Required.
+  /// @param options Destinations, attributes, message metadata, and so on.
+  /// @return An open writer. It must not outlive this participant's room
+  ///         connection in a meaningful way: once the room disconnects, its
+  ///         write() and close() throw DataStreamError.
+  /// @throws DataStreamError if the open fails, or if the room is no longer
+  ///         connected or the SDK isn't initialized.
+  std::unique_ptr<TextStreamWriter> streamText(const std::string& topic, const StreamTextOptions& options = {});
+
+  /// @brief Open a byte stream for incremental writes.
+  ///
+  /// Blocks until the stream is open. Write with ByteStreamWriter::write() and
+  /// finish with ByteStreamWriter::close(). An incremental stream's content is
+  /// not known when it opens, so it is never compressed. Use sendBytes() or
+  /// sendFile() when the whole payload is available up front.
+  ///
+  /// @note Blocks the calling thread, as do the returned writer's write() and
+  ///       close(). Do not call them from a stream handler or a RoomDelegate
+  ///       callback: those run on the SDK's event thread, and blocking it
+  ///       stalls room event delivery. Hand the work to another thread.
+  ///
+  /// @param topic   Topic receivers route on. Required.
+  /// @param options Name, MIME type, total length, destinations, and so on.
+  /// @return An open writer. Once the room disconnects, its write() and
+  ///         close() throw DataStreamError.
+  /// @throws DataStreamError if the open fails, or if the room is no longer
+  ///         connected or the SDK isn't initialized.
+  std::unique_ptr<ByteStreamWriter> streamBytes(const std::string& topic, const StreamByteOptions& options = {});
 
   /// Publish a SIP DTMF (phone keypad) tone into the room.
   ///
@@ -364,9 +415,10 @@ private:
   /// prune expired @c weak_ptr entries.
   mutable TrackMap published_tracks_by_sid_;
 
-  /// Room mirrors its connection state here while holding Room::lock_. The
-  /// atomic snapshot lets send paths check it without acquiring the room lock.
-  void setConnectionState(ConnectionState state) noexcept { connection_state_.store(state, std::memory_order_release); }
+  friend class BaseStreamWriter;
+
+  /// Mirrors Room's state and closes open writers on disconnection.
+  void setConnectionState(ConnectionState state) noexcept;
   ConnectionState connectionState() const noexcept { return connection_state_.load(std::memory_order_acquire); }
 
   /// Returns the FFI handle id for a data stream operation, or throws
@@ -381,6 +433,10 @@ private:
   /// Whether a blocking send from the SDK event thread has already been
   /// warned about, so the warning is logged once rather than per send.
   mutable std::atomic<bool> warned_callback_thread_{false};
+
+  /// Stream writers created for this participant; shared with the writers so
+  /// they never touch a destroyed participant.
+  std::shared_ptr<detail::StreamWriterRegistry> stream_writers_;
 
   // Shared state for RPC invocation tracking. Using shared_ptr so the state
   // can outlive the LocalParticipant if there are in-flight invocations when
