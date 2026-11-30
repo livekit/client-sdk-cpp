@@ -22,6 +22,26 @@
 
 namespace livekit {
 
+/// @brief Convert a text stream operation type to the FFI enum.
+/// @param in C++ operation type.
+/// @return The FFI enum value.
+LIVEKIT_INTERNAL_API proto::TextStreamInfo::OperationType toProto(TextStreamOperationType in);
+
+/// @brief Convert an FFI text stream operation type to the public enum.
+/// @param in FFI enum value.
+/// @return The C++ operation type.
+LIVEKIT_INTERNAL_API TextStreamOperationType fromProto(proto::TextStreamInfo::OperationType in);
+
+/// @brief Convert one-shot text send options to the FFI proto.
+/// @param in C++ options.
+/// @return The FFI options; `compress` is always set explicitly.
+LIVEKIT_INTERNAL_API proto::StreamTextOptions toProto(const StreamTextOptions& in);
+
+/// @brief Convert one-shot byte send options to the FFI proto.
+/// @param in C++ options.
+/// @return The FFI options; `compress` is always set explicitly.
+LIVEKIT_INTERNAL_API proto::StreamByteOptions toProto(const StreamByteOptions& in);
+
 /// @brief Convert FFI text stream metadata to the public info struct.
 /// @param in FFI info.
 /// @return Public info.

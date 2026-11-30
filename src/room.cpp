@@ -1276,6 +1276,9 @@ void Room::onEvent(const FfiEvent& event) {
           bool should_notify = false;
           {
             const std::scoped_lock<std::mutex> guard(lock_);
+            if (local_participant_) {
+              local_participant_->markDisconnected();
+            }
             // Local shutdown marks the state before awaiting the FFI response
             // and notifies the delegate itself. Suppress that duplicate while
             // passing server-initiated disconnects through unchanged.

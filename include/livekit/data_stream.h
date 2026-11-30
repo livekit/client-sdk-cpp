@@ -41,10 +41,12 @@ constexpr std::size_t kStreamChunkSize = 15'000; // 15 KB
 
 /// @brief Error raised by data stream operations.
 ///
-/// Thrown by TextStreamReader / ByteStreamReader when an incoming stream ends
-/// abnormally (for example the sender closed it with a reason, the stream
-/// exceeded the receive size limit, or the room disconnected mid-stream). The
-/// message carries the SDK's error description.
+/// Thrown by the one-shot send APIs (for example
+/// LocalParticipant::sendText()) when the send fails or the participant is no
+/// longer connected, and by TextStreamReader / ByteStreamReader when an
+/// incoming stream ends abnormally (for example the sender closed it with a
+/// reason, the stream exceeded the receive size limit, or the room
+/// disconnected mid-stream). The message carries the SDK's error description.
 ///
 /// Derives from std::runtime_error, so existing
 /// `catch (const std::runtime_error&)` handlers keep working.
@@ -53,6 +55,103 @@ public:
   /// @brief Construct an error with a description.
   /// @param message Human-readable error description.
   explicit DataStreamError(const std::string& message);
+};
+
+/// @brief What a text stream does to the conversation it belongs to.
+///
+/// Chat-style applications use it to distinguish new messages from edits,
+/// deletions and reactions; the SDK only transports it.
+enum class TextStreamOperationType {
+  Create = 0,
+  Update = 1,
+  Delete = 2,
+  Reaction = 3,
+};
+
+/// @brief Options for a one-shot text send or an incremental text stream.
+///
+/// Used by LocalParticipant::sendText().
+struct StreamTextOptions {
+  /// Application-defined topic. Required; receivers route streams to handlers
+  /// registered with Room::registerTextStreamHandler() by topic.
+  std::string topic;
+
+  /// Arbitrary key/value attributes sent with the stream header.
+  std::map<std::string, std::string> attributes;
+
+  /// Identities of the participants that should receive the stream. Empty
+  /// means every participant in the room.
+  std::vector<std::string> destination_identities;
+
+  /// Stream id to use. A unique id is generated when unset.
+  std::optional<std::string> stream_id;
+
+  /// Id of the stream this stream replies to, if any.
+  std::optional<std::string> reply_to_stream_id;
+
+  /// Ids of other streams (for example files) attached to this text stream.
+  std::vector<std::string> attached_stream_ids;
+
+  /// Operation this stream performs (new message, edit, deletion, reaction).
+  TextStreamOperationType operation_type = TextStreamOperationType::Create;
+
+  /// Version of the message this stream creates or updates, if any.
+  std::optional<std::int32_t> version;
+
+  /// Whether the text was generated, for example by an agent transcribing a
+  /// participant's speech.
+  bool generated = false;
+
+  /// Compress the payload when every recipient supports compression.
+  ///
+  /// Only one-shot sends compress; incremental writers ignore this flag.
+  bool compress = true;
+
+  /// Identity to send as. Leave unset to send as the local participant;
+  /// setting it requires the impersonation permission.
+  std::optional<std::string> sender_identity;
+};
+
+/// @brief Options for a one-shot byte/file send or an incremental byte stream.
+///
+/// Used by LocalParticipant::sendBytes() and LocalParticipant::sendFile().
+struct StreamByteOptions {
+  /// Application-defined topic. Required; receivers route streams to handlers
+  /// registered with Room::registerByteStreamHandler() by topic.
+  std::string topic;
+
+  /// Arbitrary key/value attributes sent with the stream header.
+  std::map<std::string, std::string> attributes;
+
+  /// Identities of the participants that should receive the stream. Empty
+  /// means every participant in the room.
+  std::vector<std::string> destination_identities;
+
+  /// Stream id to use. A unique id is generated when unset.
+  std::optional<std::string> stream_id;
+
+  /// Name of the payload (for example a file name). When unset, sendBytes()
+  /// uses the SDK default ("unknown") and sendFile() uses the file's basename.
+  std::optional<std::string> name;
+
+  /// MIME type of the payload. When unset, the SDK uses
+  /// "application/octet-stream" (also for sendFile(); the SDK does not yet
+  /// infer a type from the file name).
+  std::optional<std::string> mime_type;
+
+  /// Total payload size in bytes, if known. Only meaningful for incremental
+  /// writers; one-shot sends always know their size.
+  std::optional<std::uint64_t> total_length;
+
+  /// Compress the payload when every recipient supports compression.
+  ///
+  /// Only one-shot sends compress; incremental writers ignore this flag. Turn
+  /// it off for payloads that are already compressed (images, video, archives).
+  bool compress = true;
+
+  /// Identity to send as. Leave unset to send as the local participant;
+  /// setting it requires the impersonation permission.
+  std::optional<std::string> sender_identity;
 };
 
 /// Base metadata for any stream (text or bytes).
@@ -82,6 +181,13 @@ struct TextStreamInfo : BaseStreamInfo {
   std::vector<std::string> attachments;
   /// If this stream is a reply to another stream, this field holds its ID
   std::optional<std::string> reply_to_stream_id;
+  /// Operation this stream performs (new message, edit, deletion, reaction).
+  TextStreamOperationType operation_type = TextStreamOperationType::Create;
+  /// Version of the message this stream creates or updates, if the sender set one.
+  std::optional<std::int32_t> version;
+  /// Whether the text was generated, for example by an agent transcribing a
+  /// participant's speech.
+  bool generated = false;
 };
 
 /// Metadata for a byte stream.
