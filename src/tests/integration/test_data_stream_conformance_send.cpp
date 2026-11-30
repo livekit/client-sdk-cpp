@@ -15,10 +15,11 @@
  */
 
 // Send-side data stream conformance: the C++ SDK sends through its public API
-// (sendText / sendBytes / sendFile), and the receiving room's raw packets are
-// checked against what the Rust `livekit-data-stream` crate's outgoing-manager
-// tests require (client-sdk-rust/livekit-data-stream/src/outgoing/manager.rs),
-// along with the content the receiver's reader delivers.
+// (sendText / sendBytes / sendFile / streamText / streamBytes), and the
+// receiving room's raw packets are checked against what the Rust
+// `livekit-data-stream` crate's outgoing-manager tests require
+// (client-sdk-rust/livekit-data-stream/src/outgoing/manager.rs), along with
+// the content the receiver's reader delivers.
 //
 // All test participants are FFI clients and advertise data streams v2 with
 // deflate-raw compression, so every recipient here is "v2 capable". The raw
@@ -32,6 +33,7 @@
 
 #include <livekit/data_stream.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -509,8 +511,207 @@ TEST_F(DataStreamSendConformanceTest, SendFileMissingFileThrows) {
 }
 
 // ---------------------------------------------------------------------------
+// Stream writers
+// ---------------------------------------------------------------------------
+
+// Rust: stream_text_never_compresses_or_inlines, incremental_writer_sends_per_write
+TEST_F(DataStreamSendConformanceTest, StreamTextSendsEachPacketAsItIsWritten) {
+  const auto topic = uniqueTopic("writer_text");
+  RawPacketSniffer sniffer(receiverRoom());
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto writer = sender()->streamText(textOptions(topic));
+  const auto header = sniffer.waitForHeader(topic);
+  ASSERT_TRUE(header.has_value()) << "the header is sent when the writer opens";
+  EXPECT_EQ(header->stream_id, writer->streamId());
+  EXPECT_TRUE(sniffer.chunks(header->stream_id).empty());
+
+  writer->write("hello world");
+  ASSERT_TRUE(sniffer.waitForChunks(header->stream_id, 1)) << "each write is sent immediately";
+  EXPECT_EQ(sniffer.chunks(header->stream_id).front().content, "hello world") << "writers never compress";
+  writer->write("!");
+  ASSERT_TRUE(sniffer.waitForChunks(header->stream_id, 2));
+  EXPECT_TRUE(sniffer.trailers(header->stream_id).empty());
+
+  writer->close();
+  ASSERT_TRUE(sniffer.waitForTrailer(header->stream_id).has_value());
+  EXPECT_EQ(chunkIndices(sniffer, header->stream_id), (std::vector<std::uint64_t>{0, 1}));
+  ASSERT_TRUE(collector.waitFor(1));
+  EXPECT_EQ(collector.only().content, "hello world!");
+}
+
+// Rust: stream_bytes_never_compresses_or_inlines
+TEST_F(DataStreamSendConformanceTest, StreamBytesNeverCompressesOrInlines) {
+  const auto topic = uniqueTopic("writer_bytes");
+  RawPacketSniffer sniffer(receiverRoom());
+  ByteStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto opts = byteOptions(topic);
+  opts.name = "blob.bin";
+  opts.total_length = 4;
+  auto writer = sender()->streamBytes(opts);
+  writer->write({0, 1, 2, 3});
+  writer->close();
+
+  const auto header = expectMultipacket(sniffer, topic);
+  EXPECT_EQ(header.name, "blob.bin");
+  ASSERT_TRUE(header.total_length.has_value()) << "a declared total_length is sent in the header";
+  EXPECT_EQ(*header.total_length, 4U);
+  EXPECT_EQ(sniffer.rawContent(header.stream_id), std::string("\x00\x01\x02\x03", 4));
+  ASSERT_TRUE(collector.waitFor(1));
+  EXPECT_EQ(collector.only().content, std::string("\x00\x01\x02\x03", 4));
+}
+
+// Rust: stream_bytes_multi_write_splits_at_mtu
+TEST_F(DataStreamSendConformanceTest, StreamBytesMultiWriteSplitsAtMtu) {
+  const auto topic = uniqueTopic("writer_split");
+  const std::vector<std::uint8_t> block(20'000, 0x01);
+  RawPacketSniffer sniffer(receiverRoom());
+  ByteStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto writer = sender()->streamBytes(byteOptions(topic));
+  writer->write(block);
+  writer->write(block);
+  writer->close();
+
+  const auto header = expectMultipacket(sniffer, topic);
+  EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, 5'000, kMtu, 5'000}));
+  EXPECT_EQ(chunkIndices(sniffer, header.stream_id), (std::vector<std::uint64_t>{0, 1, 2, 3}));
+  ASSERT_TRUE(collector.waitFor(1));
+  EXPECT_EQ(collector.only().content, std::string(40'000, '\x01'));
+}
+
+// Rust: stream_text_splits_on_utf8_boundaries_at_mtu (and the utf8_chunk tests)
+TEST_F(DataStreamSendConformanceTest, StreamTextSplitsOnUtf8BoundariesAtMtu) {
+  const auto topic = uniqueTopic("writer_utf8");
+  const std::string text = std::string(14'999, 'a') + "\xF0\x9F\x98\x80" + std::string(10, 'b');
+  RawPacketSniffer sniffer(receiverRoom());
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto writer = sender()->streamText(textOptions(topic));
+  writer->write(text);
+  writer->close();
+
+  const auto header = expectMultipacket(sniffer, topic);
+  const auto chunks = sniffer.chunks(header.stream_id);
+  ASSERT_EQ(chunks.size(), 2U);
+  EXPECT_EQ(chunks[0].content.size(), 14'999U) << "the split moves back to the character boundary";
+  EXPECT_TRUE(isValidUtf8(chunks[0].content));
+  EXPECT_TRUE(isValidUtf8(chunks[1].content));
+  EXPECT_EQ(chunks[0].content + chunks[1].content, text);
+  ASSERT_TRUE(collector.waitFor(1));
+  EXPECT_EQ(collector.only().content, text);
+}
+
+// Rust: close_with_options_sends_trailer_attributes
+TEST_F(DataStreamSendConformanceTest, CloseWithAttributesSendsTrailerAttributes) {
+  const auto topic = uniqueTopic("writer_close_attrs");
+  RawPacketSniffer sniffer(receiverRoom());
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto opts = textOptions(topic);
+  opts.attributes = {{"stage", "start"}};
+  auto writer = sender()->streamText(opts);
+  writer->write("hello");
+  writer->close("", {{"result", "ok"}, {"stage", "end"}});
+
+  const auto header = expectMultipacket(sniffer, topic);
+  const auto trailer = sniffer.trailers(header.stream_id);
+  ASSERT_EQ(trailer.size(), 1U);
+  EXPECT_EQ(trailer[0].reason, "");
+  const std::map<std::string, std::string> trailer_attrs{{"result", "ok"}, {"stage", "end"}};
+  EXPECT_EQ(trailer[0].attributes, trailer_attrs);
+  ASSERT_TRUE(collector.waitFor(1));
+  const auto s = collector.only();
+  EXPECT_FALSE(s.errored) << s.error;
+  EXPECT_EQ(s.info.attributes, trailer_attrs) << "trailer attributes override the header's";
+}
+
+// Rust: close_with_options_sends_reason_and_attributes
+TEST_F(DataStreamSendConformanceTest, CloseWithReasonSendsReasonAndAttributes) {
+  const auto topic = uniqueTopic("writer_close_reason");
+  RawPacketSniffer sniffer(receiverRoom());
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto writer = sender()->streamText(textOptions(topic));
+  writer->close("aborted", {{"cause", "cancelled"}});
+
+  const auto header = sniffer.waitForHeader(topic);
+  ASSERT_TRUE(header.has_value());
+  const auto trailer = sniffer.waitForTrailer(header->stream_id);
+  ASSERT_TRUE(trailer.has_value());
+  EXPECT_EQ(trailer->reason, "aborted");
+  EXPECT_EQ(trailer->attributes, (std::map<std::string, std::string>{{"cause", "cancelled"}}));
+  ASSERT_TRUE(collector.waitFor(1));
+  const auto s = collector.only();
+  EXPECT_TRUE(s.errored);
+  EXPECT_NE(s.error.find("stream closed abnormally: aborted"), std::string::npos) << s.error;
+}
+
+// Rust: stream_text_oversized_attributes_errors
+TEST_F(DataStreamSendConformanceTest, StreamTextOversizedAttributesThrows) {
+  const auto topic = uniqueTopic("writer_big_attrs");
+  RawPacketSniffer sniffer(receiverRoom());
+
+  auto opts = textOptions(topic);
+  opts.attributes = {{"big", std::string(20'000, 'x')}};
+  try {
+    (void)sender()->streamText(opts);
+    FAIL() << "a header over the packet size limit must be rejected";
+  } catch (const DataStreamError& e) {
+    EXPECT_NE(std::string(e.what()).find("stream header exceeds maximum size"), std::string::npos) << e.what();
+  }
+  EXPECT_FALSE(sniffer.waitForHeader(topic, kQuietPeriod).has_value()) << "nothing may be sent";
+}
+
+// Rust: drop_raw_stream_on_non_tokio_thread_does_not_panic. Destroying an
+// unclosed writer (on an application thread) must still end the stream.
+TEST_F(DataStreamSendConformanceTest, DestroyedWriterSendsTrailer) {
+  const auto topic = uniqueTopic("writer_dropped");
+  RawPacketSniffer sniffer(receiverRoom());
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  std::thread([&] {
+    auto writer = sender()->streamText(textOptions(topic));
+    writer->write("unfinished");
+  }).join();
+
+  const auto header = expectMultipacket(sniffer, topic);
+  EXPECT_FALSE(header.stream_id.empty());
+  ASSERT_TRUE(collector.waitFor(1));
+  EXPECT_EQ(collector.only().content, "unfinished");
+}
+
+// ---------------------------------------------------------------------------
 // Routing and identity
 // ---------------------------------------------------------------------------
+
+// Rust: packets_carry_no_identity_when_sender_identity_unset. Without an
+// explicit sender identity, every packet is attributed to the sender.
+TEST_F(DataStreamSendConformanceTest, PacketsAreAttributedToTheSender) {
+  const auto topic = uniqueTopic("identity_default");
+  RawPacketSniffer sniffer(receiverRoom());
+
+  auto writer = sender()->streamText(textOptions(topic));
+  writer->write("hello");
+  writer->close();
+
+  const auto header = expectMultipacket(sniffer, topic);
+  EXPECT_EQ(header.sender, senderIdentity());
+  for (const auto& c : sniffer.chunks(header.stream_id)) {
+    EXPECT_EQ(c.sender, senderIdentity());
+  }
+  for (const auto& t : sniffer.trailers(header.stream_id)) {
+    EXPECT_EQ(t.sender, senderIdentity());
+  }
+}
 
 // Rust: empty_room_broadcast_is_v2_eligible
 TEST_F(DataStreamSendConformanceTest, BroadcastToEmptyRoomSucceeds) {
@@ -523,6 +724,100 @@ TEST_F(DataStreamSendConformanceTest, BroadcastToEmptyRoomSucceeds) {
   const auto topic = uniqueTopic("empty_room");
   EXPECT_NO_THROW((void)sender()->sendText(kShortCompressible, textOptions(topic)));
   EXPECT_NO_THROW((void)sender()->sendBytes(toBytes(kShortCompressible), byteOptions(topic)));
+}
+
+// Rust: one_shot_send_text_targets_every_packet, stream_text_targets_every_packet,
+//       send_file_targets_every_packet, compressed_send_file_progress_targets_every_packet,
+//       mixed_targeted_v2_subset_inlines_compressed
+TEST_F(DataStreamSendConformanceTest, TargetedStreamsReachOnlyTheirDestinations) {
+  rooms_.clear();
+  rooms_ = threeTestRooms();
+  if (rooms_.empty()) {
+    GTEST_SKIP() << "LIVEKIT_TOKEN_C not set";
+  }
+  Room& target = *rooms_[1];
+  Room& bystander = *rooms_[2];
+  const auto topic = uniqueTopic("targeted");
+  RawPacketSniffer target_sniffer(target);
+  RawPacketSniffer bystander_sniffer(bystander);
+  TextStreamCollector target_text;
+  target_text.registerOn(target, topic);
+  ByteStreamCollector target_bytes;
+  target_bytes.registerOn(target, topic);
+  TextStreamCollector bystander_text;
+  bystander_text.registerOn(bystander, topic);
+  ByteStreamCollector bystander_bytes;
+  bystander_bytes.registerOn(bystander, topic);
+
+  auto text_opts = textOptions(topic);
+  text_opts.destination_identities = {identityOf(target)};
+  auto byte_opts = byteOptions(topic);
+  byte_opts.destination_identities = {identityOf(target)};
+
+  // Inline, compressed multi-packet, writer, and file streams.
+  (void)sender()->sendText(kShortCompressible, text_opts);
+  const auto large = randomText(50'000);
+  (void)sender()->sendText(large, text_opts);
+  auto writer = sender()->streamText(text_opts);
+  writer->write("written");
+  writer->close();
+  const auto file_content = randomBytes(20'000);
+  TempFile file("targeted.bin", file_content);
+  (void)sender()->sendFile(file.path(), byte_opts);
+
+  ASSERT_TRUE(target_text.waitFor(3));
+  ASSERT_TRUE(target_bytes.waitFor(1));
+  for (const auto& s : target_text.streams()) {
+    EXPECT_FALSE(s.errored) << s.error;
+  }
+  EXPECT_EQ(target_bytes.only().content, file_content);
+  EXPECT_EQ(target_sniffer.headers(topic).size(), 4U);
+
+  std::this_thread::sleep_for(kQuietPeriod);
+  EXPECT_EQ(bystander_text.openedCount(), 0U) << "a non-targeted participant must not receive the stream";
+  EXPECT_EQ(bystander_bytes.openedCount(), 0U) << "a non-targeted participant must not receive the stream";
+  EXPECT_TRUE(bystander_sniffer.headers(topic).empty()) << "no packet may reach a non-targeted participant";
+}
+
+// Rust: stream_text_with_sender_identity_stamps_every_packet,
+//       send_text_inline_with_sender_identity_stamps_packet,
+//       one_shot_send_with_sender_identity_stamps_every_packet
+// (partial). The Rust tests check the identity stamped on outgoing packets.
+// End to end, the SFU attributes every packet to the authenticated sender
+// unless its token allows impersonation, which the test tokens do not, so
+// this checks that the option is accepted, every kind of send still
+// delivers, and packets arrive attributed to the real sender.
+TEST_F(DataStreamSendConformanceTest, SenderIdentityOptionIsAcceptedAndDelivers) {
+  const auto topic = uniqueTopic("identity_override");
+  RawPacketSniffer sniffer(receiverRoom());
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+
+  auto opts = textOptions(topic);
+  opts.sender_identity = "impostor";
+  auto writer = sender()->streamText(opts);
+  writer->write("written");
+  writer->close();
+  (void)sender()->sendText("inline", opts);
+  opts.compress = false;
+  const std::string chunked(20'000, 'A');
+  (void)sender()->sendText(chunked, opts);
+
+  ASSERT_TRUE(collector.waitFor(3));
+  std::vector<std::string> contents;
+  for (const auto& s : collector.streams()) {
+    EXPECT_FALSE(s.errored) << s.error;
+    EXPECT_EQ(s.sender, senderIdentity());
+    contents.push_back(s.content);
+  }
+  std::sort(contents.begin(), contents.end());
+  EXPECT_EQ(contents, (std::vector<std::string>{chunked, "inline", "written"}));
+  for (const auto& h : sniffer.headers(topic)) {
+    EXPECT_EQ(h.sender, senderIdentity());
+    for (const auto& c : sniffer.chunks(h.stream_id)) {
+      EXPECT_EQ(c.sender, senderIdentity());
+    }
+  }
 }
 
 } // namespace livekit::test::ds

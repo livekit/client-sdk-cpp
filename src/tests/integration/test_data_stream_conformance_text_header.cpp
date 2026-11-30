@@ -74,10 +74,13 @@ TEST_F(DataStreamTextHeaderTest, LocalHeaderFieldsAreSent) {
   opts.operation_type = TextStreamOperationType::Reaction;
   opts.version = 5;
   opts.generated = true;
-  const auto info = sender->sendText("+1", opts);
-  EXPECT_EQ(info.operation_type, TextStreamOperationType::Reaction);
+  (void)sender->sendText("+1", opts);
+  auto writer = sender->streamText(opts);
+  EXPECT_EQ(writer->info().operation_type, TextStreamOperationType::Reaction);
+  writer->write("+1 again");
+  writer->close();
 
-  ASSERT_TRUE(collector.waitFor(1));
+  ASSERT_TRUE(collector.waitFor(2));
   for (const auto& s : collector.streams()) {
     EXPECT_FALSE(s.errored) << s.error;
     EXPECT_EQ(s.info.operation_type, TextStreamOperationType::Reaction);
@@ -86,7 +89,7 @@ TEST_F(DataStreamTextHeaderTest, LocalHeaderFieldsAreSent) {
     EXPECT_TRUE(s.info.generated);
   }
   const auto headers = sniffer.headers(topic);
-  ASSERT_EQ(headers.size(), 1U);
+  ASSERT_EQ(headers.size(), 2U);
   for (const auto& h : headers) {
     EXPECT_EQ(h.operation_type, static_cast<int>(TextStreamOperationType::Reaction));
     EXPECT_EQ(h.version, 5);
