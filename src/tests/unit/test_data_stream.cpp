@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <livekit/data_stream.h>
+#include <livekit/local_participant.h>
 
 #include <chrono>
 #include <future>
@@ -205,6 +206,77 @@ TEST(DataStreamReaderTest, TerminalErrorWakesBlockedRead) {
 // Option / info conversion
 // ---------------------------------------------------------------------------
 
+TEST(DataStreamConversionTest, TextOptionsDefaultsToProto) {
+  StreamTextOptions options;
+  options.topic = "chat";
+  const auto proto = toProto(options);
+  EXPECT_EQ(proto.topic(), "chat");
+  ASSERT_TRUE(proto.has_compress()) << "compress is always sent explicitly";
+  EXPECT_TRUE(proto.compress());
+  EXPECT_FALSE(proto.has_id());
+  EXPECT_FALSE(proto.has_reply_to_stream_id());
+  EXPECT_FALSE(proto.has_sender_identity());
+  EXPECT_EQ(proto.destination_identities_size(), 0);
+}
+
+TEST(DataStreamConversionTest, TextOptionsAllFieldsToProto) {
+  StreamTextOptions options;
+  options.topic = "chat";
+  options.attributes = {{"k", "v"}};
+  options.destination_identities = {"alice", "bob"};
+  options.stream_id = "stream-1";
+  options.reply_to_stream_id = "stream-0";
+  options.attached_stream_ids = {"file-1"};
+  options.compress = false;
+  options.sender_identity = "agent";
+
+  const auto proto = toProto(options);
+  EXPECT_EQ(attrs(proto.attributes()), (std::map<std::string, std::string>{{"k", "v"}}));
+  ASSERT_EQ(proto.destination_identities_size(), 2);
+  EXPECT_EQ(proto.destination_identities(1), "bob");
+  EXPECT_EQ(proto.id(), "stream-1");
+  EXPECT_EQ(proto.reply_to_stream_id(), "stream-0");
+  ASSERT_EQ(proto.attached_stream_ids_size(), 1);
+  EXPECT_EQ(proto.attached_stream_ids(0), "file-1");
+  ASSERT_TRUE(proto.has_compress());
+  EXPECT_FALSE(proto.compress());
+  EXPECT_EQ(proto.sender_identity(), "agent");
+}
+
+TEST(DataStreamConversionTest, ByteOptionsToProto) {
+  StreamByteOptions defaults;
+  defaults.topic = "files";
+  const auto unset = toProto(defaults);
+  EXPECT_TRUE(unset.has_compress());
+  EXPECT_TRUE(unset.compress());
+  EXPECT_FALSE(unset.has_name());
+  EXPECT_FALSE(unset.has_mime_type());
+  EXPECT_FALSE(unset.has_total_length());
+  EXPECT_FALSE(unset.has_id());
+  EXPECT_FALSE(unset.has_sender_identity());
+
+  StreamByteOptions options;
+  options.topic = "files";
+  options.attributes = {{"k", "v"}};
+  options.destination_identities = {"alice"};
+  options.stream_id = "stream-2";
+  options.name = "photo.jpg";
+  options.mime_type = "image/jpeg";
+  options.total_length = 1234;
+  options.compress = false;
+  options.sender_identity = "agent";
+  const auto proto = toProto(options);
+  EXPECT_EQ(proto.topic(), "files");
+  EXPECT_EQ(attrs(proto.attributes()), (std::map<std::string, std::string>{{"k", "v"}}));
+  EXPECT_EQ(proto.destination_identities(0), "alice");
+  EXPECT_EQ(proto.id(), "stream-2");
+  EXPECT_EQ(proto.name(), "photo.jpg");
+  EXPECT_EQ(proto.mime_type(), "image/jpeg");
+  EXPECT_EQ(proto.total_length(), 1234u);
+  EXPECT_FALSE(proto.compress());
+  EXPECT_EQ(proto.sender_identity(), "agent");
+}
+
 TEST(DataStreamConversionTest, TextInfoFromProto) {
   proto::TextStreamInfo in;
   in.set_stream_id("s1");
@@ -252,8 +324,28 @@ TEST(DataStreamConversionTest, ByteInfoFromProto) {
   EXPECT_EQ(*out.size, 2048u);
 }
 
+// ---------------------------------------------------------------------------
+// One-shot sends refuse to reach an uninitialized FFI
+// ---------------------------------------------------------------------------
+
+TEST(DataStreamSendTest, SendsThrowWhenNotInitialized) {
+  ASSERT_FALSE(FfiClient::instance().isInitialized());
+  LocalParticipant participant(FfiHandle(0), "sid", "name", "identity", "", {}, ParticipantKind::Standard,
+                               DisconnectReason::Unknown);
+  StreamTextOptions text_options;
+  text_options.topic = "t";
+  StreamByteOptions byte_options;
+  byte_options.topic = "t";
+  EXPECT_THROW((void)participant.sendText("hi", text_options), DataStreamError);
+  EXPECT_THROW((void)participant.sendBytes({1, 2}, byte_options), DataStreamError);
+  EXPECT_THROW((void)participant.sendFile("/tmp/does-not-matter", byte_options), DataStreamError);
+}
+
 TEST(DataStreamSendTest, FfiHelpersThrowWhenNotInitialized) {
   ASSERT_FALSE(FfiClient::instance().isInitialized());
+  EXPECT_THROW(FfiClient::instance().sendTextAsync(1, "hi", proto::StreamTextOptions{}), std::runtime_error);
+  EXPECT_THROW(FfiClient::instance().sendBytesAsync(1, {1}, proto::StreamByteOptions{}), std::runtime_error);
+  EXPECT_THROW(FfiClient::instance().sendFileAsync(1, "/tmp/x", proto::StreamByteOptions{}), std::runtime_error);
   EXPECT_THROW(FfiClient::instance().textStreamReadIncremental(1), std::runtime_error);
   EXPECT_THROW(FfiClient::instance().byteStreamReadIncremental(1), std::runtime_error);
 }

@@ -22,6 +22,16 @@
 
 namespace livekit {
 
+/// @brief Convert one-shot text send options to the FFI proto.
+/// @param in C++ options.
+/// @return The FFI options; `compress` is always set explicitly.
+LIVEKIT_INTERNAL_API proto::StreamTextOptions toProto(const StreamTextOptions& in);
+
+/// @brief Convert one-shot byte send options to the FFI proto.
+/// @param in C++ options.
+/// @return The FFI options; `compress` is always set explicitly.
+LIVEKIT_INTERNAL_API proto::StreamByteOptions toProto(const StreamByteOptions& in);
+
 /// @brief Convert FFI text stream metadata to the public info struct.
 /// @param in FFI info.
 /// @return Public info.

@@ -160,6 +160,16 @@ public:
   Result<proto::OwnedDataTrackStream, SubscribeDataTrackError> subscribeDataTrack(
       std::uint64_t track_handle, std::optional<std::uint32_t> buffer_size = std::nullopt);
 
+  // Data stream APIs (high-level; Rust handles framing, chunking and
+  // compression). A callback error is surfaced as DataStreamError.
+  std::future<proto::TextStreamInfo> sendTextAsync(std::uint64_t local_participant_handle, const std::string& text,
+                                                   const proto::StreamTextOptions& options);
+  std::future<proto::ByteStreamInfo> sendBytesAsync(std::uint64_t local_participant_handle,
+                                                    const std::vector<std::uint8_t>& bytes,
+                                                    const proto::StreamByteOptions& options);
+  std::future<proto::ByteStreamInfo> sendFileAsync(std::uint64_t local_participant_handle, const std::string& file_path,
+                                                   const proto::StreamByteOptions& options);
+
   // Start incremental reads of an owned reader handle. Consumes the handle:
   // never drop it afterwards. Chunks and EOS arrive as
   // Text/ByteStreamReaderEvent keyed by reader handle.
