@@ -25,6 +25,8 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -330,6 +332,161 @@ TEST_F(DataStreamE2ETest, ByteStreamRoundTripEndToEnd) {
 }
 
 // ---------------------------------------------------------------------------
+// One-shot sends (sendText / sendBytes / sendFile). These produce data streams
+// v2 traffic (single-packet and compressed), like every other LiveKit SDK.
+// ---------------------------------------------------------------------------
+
+TEST_F(DataStreamE2ETest, SendTextSmallRoundTrip) {
+  const auto topic = makeTopic("send_text_small");
+  auto rooms = testRooms(2);
+  auto sender = lockLocalParticipant(*rooms[0]);
+
+  TextStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamTextOptions options;
+  options.topic = topic;
+  options.attributes = {{"kind", "greeting"}};
+  const auto sent = sender->sendText("hi there", options);
+  EXPECT_FALSE(sent.stream_id.empty());
+  EXPECT_EQ(sent.topic, topic);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
+  EXPECT_FALSE(collector.error().has_value()) << *collector.error();
+  EXPECT_EQ(collector.text(), "hi there");
+  EXPECT_EQ(collector.info().stream_id, sent.stream_id);
+  EXPECT_EQ(collector.info().mime_type, "text/plain");
+  EXPECT_EQ(collector.info().attributes.at("kind"), "greeting");
+  EXPECT_EQ(collector.senderIdentity(), sender->identity());
+}
+
+TEST_F(DataStreamE2ETest, SendTextLargeCompressedRoundTrip) {
+  const auto topic = makeTopic("send_text_large");
+  const auto payload = compressibleText(50 * 1024);
+  auto rooms = testRooms(2);
+
+  TextStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamTextOptions options;
+  options.topic = topic;
+  (void)lockLocalParticipant(*rooms[0])->sendText(payload, options);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
+  EXPECT_FALSE(collector.error().has_value()) << *collector.error();
+  EXPECT_EQ(collector.text(), payload);
+}
+
+TEST_F(DataStreamE2ETest, SendTextUncompressedRoundTrip) {
+  const auto topic = makeTopic("send_text_uncompressed");
+  const auto payload = compressibleText(50 * 1024);
+  auto rooms = testRooms(2);
+
+  TextStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamTextOptions options;
+  options.topic = topic;
+  options.compress = false;
+  (void)lockLocalParticipant(*rooms[0])->sendText(payload, options);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
+  EXPECT_FALSE(collector.error().has_value()) << *collector.error();
+  EXPECT_EQ(collector.text(), payload);
+}
+
+TEST_F(DataStreamE2ETest, SendTextUnicodeRoundTrip) {
+  const auto topic = makeTopic("send_text_unicode");
+  // Larger than one 15 KB chunk, uncompressed, so multi-byte code points
+  // straddle chunk boundaries.
+  const auto payload = unicodeText(40 * 1024);
+  auto rooms = testRooms(2);
+
+  TextStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamTextOptions options;
+  options.topic = topic;
+  options.compress = false;
+  (void)lockLocalParticipant(*rooms[0])->sendText(payload, options);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
+  EXPECT_FALSE(collector.error().has_value()) << *collector.error();
+  EXPECT_EQ(collector.text(), payload);
+}
+
+TEST_F(DataStreamE2ETest, SendBytesSmallRoundTrip) {
+  const auto topic = makeTopic("send_bytes");
+  const std::vector<std::uint8_t> payload{0x00, 0x01, 0xFE, 0xFF, 'o', 'k'};
+  auto rooms = testRooms(2);
+
+  ByteStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamByteOptions options;
+  options.topic = topic;
+  options.name = "blob.bin";
+  options.mime_type = "application/x-test";
+  const auto sent = lockLocalParticipant(*rooms[0])->sendBytes(payload, options);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for byte stream";
+  EXPECT_FALSE(collector.error().has_value()) << *collector.error();
+  EXPECT_EQ(collector.content(), payload);
+  EXPECT_EQ(collector.info().stream_id, sent.stream_id);
+  EXPECT_EQ(collector.info().name, "blob.bin");
+  EXPECT_EQ(collector.info().mime_type, "application/x-test");
+}
+
+TEST_F(DataStreamE2ETest, SendFileRoundTrip) {
+  const auto topic = makeTopic("send_file");
+  const std::string file_name = "lk_send_file_" + std::to_string(getTimestampUs()) + ".txt";
+  const std::string path = ::testing::TempDir() + file_name;
+  const auto payload = compressibleText(20 * 1024);
+  {
+    std::ofstream out(path, std::ios::binary);
+    out << payload;
+  }
+  auto rooms = testRooms(2);
+
+  ByteStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  StreamByteOptions options;
+  options.topic = topic;
+  const auto sent = lockLocalParticipant(*rooms[0])->sendFile(path, options);
+  EXPECT_EQ(sent.name, file_name) << "name defaults to the file's basename";
+  EXPECT_FALSE(sent.mime_type.empty());
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for file stream";
+  std::remove(path.c_str());
+  EXPECT_FALSE(collector.error().has_value()) << *collector.error();
+  EXPECT_EQ(std::string(collector.content().begin(), collector.content().end()), payload);
+  EXPECT_EQ(collector.info().name, file_name);
+  EXPECT_EQ(collector.info().mime_type, sent.mime_type);
+}
+
+TEST_F(DataStreamE2ETest, SendFileMissingFileThrows) {
+  auto rooms = testRooms(1);
+  StreamByteOptions options;
+  options.topic = makeTopic("send_file_missing");
+  EXPECT_THROW((void)lockLocalParticipant(*rooms[0])->sendFile(::testing::TempDir() + "no-such-file.bin", options),
+               DataStreamError);
+}
+
+TEST_F(DataStreamE2ETest, SendAfterDisconnectThrows) {
+  auto rooms = testRooms(1);
+  auto sender = lockLocalParticipant(*rooms[0]);
+  ASSERT_TRUE(rooms[0]->disconnect());
+
+  StreamTextOptions text_options;
+  text_options.topic = makeTopic("after_disconnect");
+  StreamByteOptions byte_options;
+  byte_options.topic = text_options.topic;
+  EXPECT_THROW((void)sender->sendText("late", text_options), DataStreamError);
+  EXPECT_THROW((void)sender->sendBytes({1}, byte_options), DataStreamError);
+}
+
+// ---------------------------------------------------------------------------
 // Receive-side behaviour
 // ---------------------------------------------------------------------------
 
@@ -438,14 +595,14 @@ TEST_F(DataStreamE2ETest, StreamHandlesAreReleased) {
   TextStreamCollector collector;
   collector.registerOn(*rooms[1], handled_topic);
 
+  StreamTextOptions unhandled;
+  unhandled.topic = unhandled_topic;
   for (std::size_t i = 0; i < kUnhandledStreams; ++i) {
-    TextStreamWriter unhandled(*sender, unhandled_topic);
-    unhandled.write("nobody listens " + std::to_string(i));
-    unhandled.close();
+    (void)sender->sendText("nobody listens " + std::to_string(i), unhandled);
   }
-  TextStreamWriter handled(*sender, handled_topic);
-  handled.write("somebody listens");
-  handled.close();
+  StreamTextOptions handled;
+  handled.topic = handled_topic;
+  (void)sender->sendText("somebody listens", handled);
 
   ASSERT_TRUE(collector.wait(kStreamWaitTimeout));
   ASSERT_TRUE(recorder.waitForCount(kUnhandledStreams + 1, kStreamWaitTimeout));

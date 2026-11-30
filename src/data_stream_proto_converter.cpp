@@ -18,6 +18,59 @@
 
 namespace livekit {
 
+proto::StreamTextOptions toProto(const StreamTextOptions& in) {
+  proto::StreamTextOptions out;
+  out.set_topic(in.topic);
+  for (const auto& kv : in.attributes) {
+    (*out.mutable_attributes())[kv.first] = kv.second;
+  }
+  for (const auto& identity : in.destination_identities) {
+    out.add_destination_identities(identity);
+  }
+  if (in.stream_id) {
+    out.set_id(*in.stream_id);
+  }
+  if (in.reply_to_stream_id) {
+    out.set_reply_to_stream_id(*in.reply_to_stream_id);
+  }
+  for (const auto& id : in.attached_stream_ids) {
+    out.add_attached_stream_ids(id);
+  }
+  out.set_compress(in.compress);
+  if (in.sender_identity) {
+    out.set_sender_identity(*in.sender_identity);
+  }
+  return out;
+}
+
+proto::StreamByteOptions toProto(const StreamByteOptions& in) {
+  proto::StreamByteOptions out;
+  out.set_topic(in.topic);
+  for (const auto& kv : in.attributes) {
+    (*out.mutable_attributes())[kv.first] = kv.second;
+  }
+  for (const auto& identity : in.destination_identities) {
+    out.add_destination_identities(identity);
+  }
+  if (in.stream_id) {
+    out.set_id(*in.stream_id);
+  }
+  if (in.name) {
+    out.set_name(*in.name);
+  }
+  if (in.mime_type) {
+    out.set_mime_type(*in.mime_type);
+  }
+  if (in.total_length) {
+    out.set_total_length(*in.total_length);
+  }
+  out.set_compress(in.compress);
+  if (in.sender_identity) {
+    out.set_sender_identity(*in.sender_identity);
+  }
+  return out;
+}
+
 TextStreamInfo fromProto(const proto::TextStreamInfo& in) {
   TextStreamInfo out;
   out.stream_id = in.stream_id();
