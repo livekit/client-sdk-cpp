@@ -15,13 +15,12 @@
  */
 
 // Receive-side data stream conformance for behavior controlled through the
-// C++ receive API: closing a reader early (TextStreamReader::close /
-// ByteStreamReader::close).
+// C++ receive API: the per-stream payload cap (RoomOptions::data_stream) and
+// closing a reader early (TextStreamReader::close / ByteStreamReader::close).
 //
 // Ported from the incoming-manager tests of the Rust `livekit-data-stream`
 // crate (client-sdk-rust/livekit-data-stream/src/incoming/manager.rs); the
 // remote side is an FfiPeer, as in the other receive-side conformance tests.
-//
 // Run with:
 //   ./build-debug/bin/livekit_integration_tests --gtest_filter=DataStreamReceiveApi*
 
@@ -36,6 +35,122 @@
 #include "../common/data_stream_test_utils.h"
 
 namespace livekit::test::ds {
+
+namespace {
+
+constexpr std::uint64_t kPayloadCap = 1'000;
+constexpr char kPayloadTooLarge[] = "stream payload exceeds maximum size";
+
+} // namespace
+
+/// The receiver (room B) caps incoming streams at kPayloadCap bytes.
+class DataStreamReceiveApiCapTest : public DataStreamConformanceTest {
+protected:
+  void SetUp() override {
+    LiveKitTestBase::SetUp();
+    skipIfNotConfigured();
+    if (IsSkipped()) {
+      return;
+    }
+    std::vector<TestRoomConnectionOptions> configs(2);
+    configs[1].room_options.data_stream.max_payload_byte_length = kPayloadCap;
+    rooms_ = testRooms(configs);
+  }
+
+  /// Sends `payload` with an FfiPeer stream writer in `chunk`-byte writes,
+  /// optionally declaring `total_length`, and returns the received stream.
+  ReceivedStream<ByteStreamInfo> sendWithWriter(const std::string& payload, std::size_t chunk,
+                                                std::optional<std::uint64_t> total_length) {
+    const auto topic = uniqueTopic("cap_writer");
+    ByteStreamCollector collector;
+    collector.registerOn(receiverRoom(), topic);
+    FfiPeer peer(senderRoom());
+    PeerByteOptions opts;
+    opts.topic = topic;
+    opts.name = "capped.bin";
+    opts.total_length = total_length;
+    const auto writer = peer.openBytes(opts);
+    EXPECT_TRUE(writer.ok) << writer.error;
+    for (std::size_t off = 0; off < payload.size(); off += chunk) {
+      (void)peer.writeBytes(writer.writer_handle, payload.substr(off, chunk));
+    }
+    (void)peer.closeBytes(writer.writer_handle);
+    EXPECT_TRUE(collector.waitFor(1)) << "stream never ended";
+    return collector.streams().empty() ? ReceivedStream<ByteStreamInfo>{} : collector.streams().front();
+  }
+};
+
+// Rust: v1_max_payload_size_breached_with_unknown_total
+TEST_F(DataStreamReceiveApiCapTest, BreachedWithUnknownTotal) {
+  const auto s = sendWithWriter(std::string(1'200, '\0'), 400, std::nullopt);
+  EXPECT_TRUE(s.errored) << "a stream that grows past the cap must fail";
+  EXPECT_NE(s.error.find(kPayloadTooLarge), std::string::npos) << s.error;
+}
+
+// Rust: v1_max_payload_size_fast_fails_on_declared_total
+TEST_F(DataStreamReceiveApiCapTest, FastFailsOnDeclaredTotal) {
+  const auto s = sendWithWriter(std::string(10, '\0'), 10, 2'000);
+  EXPECT_TRUE(s.errored) << "a stream that declares more than the cap must fail";
+  EXPECT_NE(s.error.find(kPayloadTooLarge), std::string::npos) << s.error;
+  EXPECT_TRUE(s.content.empty()) << "no data is delivered for a stream rejected by its header";
+}
+
+// Rust: v1_payload_exactly_at_max_payload_size_succeeds
+TEST_F(DataStreamReceiveApiCapTest, PayloadExactlyAtCapSucceeds) {
+  const std::string payload(kPayloadCap, '\x07');
+  const auto s = sendWithWriter(payload, 400, kPayloadCap);
+  EXPECT_FALSE(s.errored) << s.error;
+  EXPECT_EQ(s.content, payload);
+}
+
+// Rust: v2_inline_uncompressed_max_payload_size_breached
+TEST_F(DataStreamReceiveApiCapTest, InlineUncompressedBreached) {
+  const auto topic = uniqueTopic("cap_inline");
+  ByteStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+  FfiPeer peer(senderRoom());
+  PeerByteOptions opts;
+  opts.topic = topic;
+  ASSERT_TRUE(peer.sendBytes(randomBytes(2'000), opts).ok);
+
+  ASSERT_TRUE(collector.waitFor(1));
+  const auto s = collector.only();
+  EXPECT_TRUE(s.errored);
+  EXPECT_NE(s.error.find(kPayloadTooLarge), std::string::npos) << s.error;
+}
+
+// Rust: v2_inline_compressed_max_payload_size_breached. The compressed inline
+// packet is tiny, but it decompresses far past the cap.
+TEST_F(DataStreamReceiveApiCapTest, InlineCompressedBreached) {
+  const auto topic = uniqueTopic("cap_inline_z");
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+  FfiPeer peer(senderRoom());
+  PeerTextOptions opts;
+  opts.topic = topic;
+  ASSERT_TRUE(peer.sendText(compressibleText(220'000), opts).ok);
+
+  ASSERT_TRUE(collector.waitFor(1));
+  const auto s = collector.only();
+  EXPECT_TRUE(s.errored);
+  EXPECT_NE(s.error.find(kPayloadTooLarge), std::string::npos) << s.error;
+}
+
+// Rust: v2_max_payload_size_breached
+TEST_F(DataStreamReceiveApiCapTest, CompressedMultipacketBreached) {
+  const auto topic = uniqueTopic("cap_multi_z");
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+  FfiPeer peer(senderRoom());
+  PeerTextOptions opts;
+  opts.topic = topic;
+  ASSERT_TRUE(peer.sendText(randomText(60'000), opts).ok);
+
+  ASSERT_TRUE(collector.waitFor(1));
+  const auto s = collector.only();
+  EXPECT_TRUE(s.errored);
+  EXPECT_NE(s.error.find(kPayloadTooLarge), std::string::npos) << s.error;
+}
 
 // ---------------------------------------------------------------------------
 // Closing a reader early
