@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <livekit/data_stream.h>
 #include <livekit/local_participant.h>
+#include <livekit/room.h>
 
 #include <chrono>
 #include <future>
@@ -25,6 +26,7 @@
 
 #include "data_stream_proto_converter.h"
 #include "ffi_client.h"
+#include "room_proto_converter.h"
 
 namespace livekit {
 
@@ -350,6 +352,16 @@ TEST(DataStreamConversionTest, ByteInfoFromProto) {
   EXPECT_EQ(out.name, "a.png");
   ASSERT_TRUE(out.size.has_value());
   EXPECT_EQ(*out.size, 2048u);
+}
+
+TEST(DataStreamConversionTest, RoomOptionsDataStreamToProto) {
+  RoomOptions options;
+  EXPECT_FALSE(toProto(options).has_data_stream()) << "unset limit leaves the SDK default";
+
+  options.data_stream.max_payload_byte_length = 1000;
+  const auto proto = toProto(options);
+  ASSERT_TRUE(proto.has_data_stream());
+  EXPECT_EQ(proto.data_stream().max_payload_byte_length(), 1000u);
 }
 
 // ---------------------------------------------------------------------------

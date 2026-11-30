@@ -45,7 +45,7 @@ constexpr std::size_t kStreamChunkSize = 15'000; // 15 KB
 /// LocalParticipant::sendText()) when the send fails or the participant is no
 /// longer connected, and by TextStreamReader / ByteStreamReader when an
 /// incoming stream ends abnormally (for example the sender closed it with a
-/// reason, the stream exceeded the receive size limit, or the room
+/// reason, the stream exceeded RoomOptions::data_stream limits, or the room
 /// disconnected mid-stream). The message carries the SDK's error description.
 ///
 /// Derives from std::runtime_error, so existing

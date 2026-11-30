@@ -73,6 +73,15 @@ struct RtcConfig {
   std::vector<IceServer> ice_servers;
 };
 
+/// @brief Data stream settings applied when connecting.
+struct DataStreamOptions {
+  /// Maximum number of (decompressed) bytes accepted per incoming data stream.
+  /// A stream that exceeds it ends with a DataStreamError on the reader.
+  ///
+  /// If unset, the SDK default (5 GB) is used.
+  std::optional<std::uint64_t> max_payload_byte_length;
+};
+
 /// Top-level room connection options.
 struct RoomOptions {
   /// If true (default), automatically subscribe to all remote tracks.
@@ -126,6 +135,9 @@ struct RoomOptions {
   ///
   /// If unset, the Rust SDK default is used.
   std::optional<std::chrono::milliseconds> connect_timeout;
+
+  /// Data stream settings, such as the incoming stream size limit.
+  DataStreamOptions data_stream;
 
   /// @cond
   /// Additional LiveKit SDKs layered on top of this one, reported to the server

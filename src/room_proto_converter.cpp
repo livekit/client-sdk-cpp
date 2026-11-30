@@ -472,6 +472,9 @@ proto::RoomOptions toProto(const RoomOptions& in) {
   if (in.other_sdks) {
     out.set_other_sdks(*in.other_sdks);
   }
+  if (in.data_stream.max_payload_byte_length) {
+    out.mutable_data_stream()->set_max_payload_byte_length(*in.data_stream.max_payload_byte_length);
+  }
   return out;
 }
 
