@@ -51,7 +51,7 @@ TEST_F(DataStreamReceiveV1Test, V1TextStreamRoundTrips) {
   const auto sid = uniqueStreamId("v1_text");
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
-  FfiPeer peer(senderRoom());
+  const FfiPeer peer(senderRoom());
 
   ASSERT_TRUE(peer.sendRawHeader({sid, topic, "text/plain", 11, {{"foo", "bar"}}}).ok);
   ASSERT_TRUE(peer.sendRawChunk(sid, 0, "hello world").ok);
@@ -76,7 +76,7 @@ TEST_F(DataStreamReceiveV1Test, V1ByteStreamRoundTrips) {
   const auto sid = uniqueStreamId("v1_bytes");
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
-  FfiPeer peer(senderRoom());
+  const FfiPeer peer(senderRoom());
 
   PeerRawHeader header{sid, topic, "application/octet-stream", 4};
   header.is_text = false;
@@ -99,7 +99,7 @@ TEST_F(DataStreamReceiveV1Test, V1TrailerAttributesMergedAfterClose) {
   const auto sid = uniqueStreamId("v1_trailer_attrs");
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
-  FfiPeer peer(senderRoom());
+  const FfiPeer peer(senderRoom());
 
   ASSERT_TRUE(peer.sendRawHeader({sid, topic, "text/plain", 11, {{"foo", "bar"}, {"baz", "quux"}}}).ok);
   ASSERT_TRUE(peer.sendRawChunk(sid, 0, "hello world").ok);
@@ -119,7 +119,7 @@ TEST_F(DataStreamReceiveV1Test, EmptyChunksAreIgnored) {
   const auto sid = uniqueStreamId("v1_empty_chunk");
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
-  FfiPeer peer(senderRoom());
+  const FfiPeer peer(senderRoom());
 
   ASSERT_TRUE(peer.sendRawHeader({sid, topic, "text/plain", 11}).ok);
   ASSERT_TRUE(peer.sendRawChunk(sid, 0, "").ok);
@@ -142,7 +142,7 @@ TEST_F(DataStreamReceiveV1Test, RemoteTextWriterRoundTripsWithTrailerAttributes)
   const auto topic = uniqueTopic("remote_writer");
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
-  FfiPeer peer(senderRoom());
+  const FfiPeer peer(senderRoom());
 
   PeerTextOptions opts;
   opts.topic = topic;
