@@ -369,6 +369,13 @@ file(GLOB_RECURSE RUST_SOURCES CONFIGURE_DEPENDS
   "${RUST_ROOT}/livekit-ffi/protocol/*.proto"
   "${RUST_ROOT}/livekit-ffi/build.rs"
   "${RUST_ROOT}/livekit-ffi/Cargo.toml"
+  "${RUST_ROOT}/livekit/src/*.rs"
+  "${RUST_ROOT}/livekit/build.rs"
+  "${RUST_ROOT}/livekit/Cargo.toml"
+  "${RUST_ROOT}/livekit-common/src/*.rs"
+  "${RUST_ROOT}/livekit-common/Cargo.toml"
+  "${RUST_ROOT}/livekit-datatrack/src/*.rs"
+  "${RUST_ROOT}/livekit-datatrack/Cargo.toml"
   "${RUST_ROOT}/livekit-capture/Cargo.toml"
   "${RUST_ROOT}/livekit-capture/src/*"
   "${RUST_ROOT}/livekit-capture/shaders/*"
@@ -500,10 +507,6 @@ target_sources(livekit PRIVATE
   $<TARGET_OBJECTS:livekit_proto>
   $<TARGET_OBJECTS:livekit_uniffi_cpp>
 )
-set_source_files_properties(
-  ${LIVEKIT_ROOT_DIR}/src/uniffi_bindgen_adapter.cpp
-  PROPERTIES OBJECT_DEPENDS ${LIVEKIT_UNIFFI_CPP_HEADER}
-)
 
 target_include_directories(livekit
   PUBLIC
@@ -545,7 +548,7 @@ target_compile_definitions(livekit
 
 message(STATUS "Protobuf: version=${Protobuf_VERSION}; protoc=${Protobuf_PROTOC_EXECUTABLE}")
 
-add_dependencies(livekit build_rust_ffi)
+add_dependencies(livekit build_rust_ffi generate_livekit_ffi_uniffi_cpp)
 
 if(LIVEKIT_IS_TOPLEVEL)
   # Copy public headers and build-local feature metadata to build/include

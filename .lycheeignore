@@ -14,3 +14,6 @@ https://x.com/livekit
 https://x.com/*
 https://twitter.com/livekit
 https://twitter.com/*
+
+# YouTube's response headers exceed Lychee's HTTP/2 header limit.
+^https://www\.youtube\.com/@livekit_io$
