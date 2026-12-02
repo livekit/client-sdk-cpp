@@ -307,13 +307,15 @@ public:
   StreamCollector() : state_(std::make_shared<State>()) {}
 
   ~StreamCollector() {
-    if (room_ != nullptr) {
-      unregister(*room_, topic_);
-    }
     std::vector<std::thread> threads;
     {
       const std::scoped_lock<std::mutex> lock(state_->mutex);
+      // Room may already have copied the handler for invocation outside its lock.
+      state_->stopping = true;
       threads.swap(state_->threads);
+    }
+    if (room_ != nullptr) {
+      unregister(*room_, topic_);
     }
     for (auto& t : threads) {
       // Give readers a moment to finish, then detach the stragglers.
@@ -335,6 +337,9 @@ public:
     topic_ = topic;
     registerHandler(room, topic, [state = state_](std::shared_ptr<Reader> reader, const std::string& identity) {
       const std::scoped_lock<std::mutex> lock(state->mutex);
+      if (state->stopping) {
+        return;
+      }
       state->threads.emplace_back([state, reader, identity] { read(*state, reader, identity); });
     });
   }
@@ -376,6 +381,7 @@ private:
     std::vector<std::thread::id> done_threads;
     std::vector<ReceivedStream<Info>> finished;
     std::size_t opened = 0;
+    bool stopping = false;
   };
 
   static void read(State& state, const std::shared_ptr<Reader>& reader, const std::string& identity) {
