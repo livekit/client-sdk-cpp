@@ -79,6 +79,8 @@ Result<proto::OwnedDataTrackStream, SubscribeDataTrackError> subscribeDataTrackF
   return Result<proto::OwnedDataTrackStream, SubscribeDataTrackError>::failure(SubscribeDataTrackError{code, message});
 }
 
+thread_local bool t_in_ffi_callback = false;
+
 std::optional<FfiClient::AsyncId> ExtractAsyncId(const proto::FfiEvent& event) {
   using E = proto::FfiEvent;
   switch (event.message_case()) {
@@ -445,8 +447,12 @@ extern "C" LIVEKIT_INTERNAL_API void ffiEventCallback(const uint8_t* buf, size_t
     return;
   }
 
+  t_in_ffi_callback = true;
   FfiClient::instance().pushEvent(event);
+  t_in_ffi_callback = false;
 }
+
+bool isOnFfiCallbackThread() noexcept { return t_in_ffi_callback; }
 
 FfiClient::AsyncId FfiClient::generateAsyncId() { return next_async_id_.fetch_add(1, std::memory_order_relaxed); }
 
@@ -1115,6 +1121,24 @@ std::future<std::string> FfiClient::performRpcAsync(std::uint64_t local_particip
   }
 
   return fut;
+}
+
+void FfiClient::textStreamReadIncremental(std::uint64_t reader_handle) {
+  proto::FfiRequest req;
+  req.mutable_text_read_incremental()->set_reader_handle(reader_handle);
+  const proto::FfiResponse resp = sendRequest(req);
+  if (!resp.has_text_read_incremental()) {
+    logAndThrow("FfiResponse missing text_read_incremental");
+  }
+}
+
+void FfiClient::byteStreamReadIncremental(std::uint64_t reader_handle) {
+  proto::FfiRequest req;
+  req.mutable_byte_read_incremental()->set_reader_handle(reader_handle);
+  const proto::FfiResponse resp = sendRequest(req);
+  if (!resp.has_byte_read_incremental()) {
+    logAndThrow("FfiResponse missing byte_read_incremental");
+  }
 }
 
 std::future<void> FfiClient::sendStreamHeaderAsync(std::uint64_t local_participant_handle,
