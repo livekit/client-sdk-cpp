@@ -41,7 +41,8 @@
 #pragma once
 
 #include <gtest/gtest.h>
-#include <livekit/livekit.h>
+#include <livekit/data_stream.h>
+#include <livekit/room.h>
 
 #include <chrono>
 #include <condition_variable>
