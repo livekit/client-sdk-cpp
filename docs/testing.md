@@ -68,17 +68,14 @@ livekit-server --dev
 ## Environment variables
 
 The integration and stress test suites (data tracks, RPC, media multistream,
-etc.) require a server URL and two participant tokens:
+etc.) require a server URL and three participant tokens for the same room.
+`scripts/set-test-tokens.sh` mints all three:
 
 ```bash
-# Required
 export LIVEKIT_URL="ws://localhost:7880"            # or wss://your-server.livekit.cloud
 export LIVEKIT_TOKEN_A="<first participant token>"
 export LIVEKIT_TOKEN_B="<second participant token>"
-
-# Optional: a third participant (same room) for data stream tests that need a
-# bystander, e.g. targeted streams. Tests that need it skip when it is unset.
-export LIVEKIT_TOKEN_C="<third participant token>"
+export LIVEKIT_TOKEN_C="<third participant token>"  # bystander; its tests skip when unset
 
 # Optional (for stress tests)
 export RPC_STRESS_DURATION_SECONDS=3600   # Test duration (default: 1 hour)

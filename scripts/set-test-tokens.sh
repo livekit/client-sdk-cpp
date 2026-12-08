@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Generate two LiveKit access tokens via `lk` and set the environment variables
+# Generate three LiveKit access tokens via `lk` and set the environment variables
 # required by the C++ SDK's integration and stress tests (data tracks, RPC,
 # media multistream, etc.).
 #
@@ -23,6 +23,7 @@
 # Exports:
 #   LIVEKIT_TOKEN_A
 #   LIVEKIT_TOKEN_B
+#   LIVEKIT_TOKEN_C
 #   LIVEKIT_URL=ws://localhost:7880
 #
 
