@@ -14,17 +14,78 @@
  * limitations under the License.
  */
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
+#include <variant>
 
+#include "../common/video_utils.h"
 #include "tests/common/test_common.h"
 
 namespace livekit::test {
 
 class RemoteTrackPublicationServerTest : public LiveKitTestBase {};
+
+namespace {
+
+/// Inbound video counters read from a subscribed track's inbound-rtp stats.
+struct InboundVideoCounters {
+  std::uint64_t frames_decoded = 0;
+  std::uint64_t fec_packets_received = 0;
+  std::uint64_t fec_packets_discarded = 0;
+};
+
+InboundVideoCounters readInboundVideoCounters(const std::shared_ptr<Track>& track) {
+  InboundVideoCounters counters;
+  if (track == nullptr) {
+    return counters;
+  }
+  for (const RtcStats& stats : track->getStats().get()) {
+    const auto* inbound = std::get_if<RtcInboundRtpStats>(&stats.stats);
+    if (inbound == nullptr || inbound->stream.kind != "video") {
+      continue;
+    }
+    counters.frames_decoded += inbound->inbound.frames_decoded;
+    counters.fec_packets_received += inbound->inbound.fec_packets_received;
+    counters.fec_packets_discarded += inbound->inbound.fec_packets_discarded;
+  }
+  return counters;
+}
+
+/// Waits until the subscriber holds a subscribed remote track named @p track_name.
+std::shared_ptr<RemoteTrackPublication> waitForSubscribedPublication(Room& room, const std::string& identity,
+                                                                     const std::string& track_name,
+                                                                     std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline) {
+    auto publisher = room.remoteParticipant(identity).lock();
+    if (publisher != nullptr) {
+      for (const auto& [sid, candidate] : publisher->trackPublications()) {
+        (void)sid;
+        if (candidate != nullptr && candidate->name() == track_name && candidate->subscribed() &&
+            candidate->track() != nullptr) {
+          return candidate;
+        }
+      }
+    }
+    std::this_thread::sleep_for(10ms);
+  }
+  return nullptr;
+}
+
+/// Returns true when the test server is known to have FlexFEC enabled
+/// (`rtc.flexfec.upstream_enabled` and `rtc.flexfec.downstream_enabled`).
+bool flexFecServerConfigured() {
+  const char* value = std::getenv("LIVEKIT_TEST_FLEXFEC");
+  return value != nullptr && std::string(value) == "1";
+}
+
+} // namespace
 
 TEST_F(RemoteTrackPublicationServerTest, PublicationControlsRoundTripAndDeduplicate) {
   failIfNotConfigured();
@@ -168,6 +229,104 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionRequestsAreAccepted) {
   if (track->publication() != nullptr) {
     lockLocalParticipant(publisher_room)->unpublishTrack(track->publication()->sid());
   }
+}
+
+// End-to-end FlexFEC check. Requires a livekit-server with FlexFEC enabled in
+// both directions, signalled by LIVEKIT_TEST_FLEXFEC=1. Uses fixed protection
+// because adaptive protection sends no delta-frame repairs at localhost RTTs.
+TEST_F(RemoteTrackPublicationServerTest, FecProtectionDeliversRepairPackets) {
+  failIfNotConfigured();
+  if (!flexFecServerConfigured()) {
+    GTEST_SKIP() << "LIVEKIT_TEST_FLEXFEC=1 not set; requires a server with rtc.flexfec enabled";
+  }
+
+  constexpr auto kWarmup = 4s;
+  constexpr auto kProtectedWindow = 8s;
+  constexpr auto kDisableGrace = 1s;
+  constexpr auto kDisabledWindow = 5s;
+  const FecProtection fixed_high{FecProtectionMode::Fixed, FecProtectionLevel::High};
+
+  Room publisher_room;
+  Room subscriber_room;
+  const RoomOptions options;
+
+  ASSERT_TRUE(subscriber_room.connect(config_.url, config_.token_b, options));
+  ASSERT_TRUE(publisher_room.connect(config_.url, config_.token_a, options));
+
+  const std::string publisher_identity = lockLocalParticipant(publisher_room)->identity();
+  ASSERT_TRUE(waitForParticipant(&subscriber_room, publisher_identity, 10s));
+
+  const std::string track_name = "remote-fec-e2e";
+  auto source = std::make_shared<VideoSource>(kDefaultVideoWidth, kDefaultVideoHeight);
+  auto track = LocalVideoTrack::createLocalVideoTrack(track_name, source);
+  TrackPublishOptions publish_options;
+  publish_options.source = TrackSource::SOURCE_CAMERA;
+  publish_options.video_codec = VideoCodec::VP8;
+  publish_options.simulcast = false;
+  publish_options.fec = fixed_high;
+  ASSERT_NO_THROW(lockLocalParticipant(publisher_room)->publishTrack(track, publish_options));
+
+  std::atomic<bool> running{true};
+  std::thread video_thread([&]() { runVideoLoop(source, running, fillWebcamWrapper); });
+
+  auto publication = waitForSubscribedPublication(subscriber_room, publisher_identity, track_name, 10s);
+  ASSERT_NE(publication, nullptr) << "Timed out waiting for remote video subscription";
+
+  // 1. Subscribed without a request: no repair packets.
+  std::this_thread::sleep_for(kWarmup);
+  const InboundVideoCounters unrequested = readInboundVideoCounters(publication->track());
+
+  // 2. Fixed/High requested: repair packets arrive.
+  ASSERT_TRUE(publication->setFecProtection(fixed_high));
+  std::this_thread::sleep_for(kProtectedWindow);
+  const InboundVideoCounters is_protected = readInboundVideoCounters(publication->track());
+
+  // 3. Disabled: no further repair packets after the in-flight ones drain.
+  ASSERT_TRUE(publication->setFecProtection(FecProtection{}));
+  std::this_thread::sleep_for(kDisableGrace);
+  const InboundVideoCounters disabled_start = readInboundVideoCounters(publication->track());
+  std::this_thread::sleep_for(kDisabledWindow);
+  const InboundVideoCounters disabled_end = readInboundVideoCounters(publication->track());
+
+  // 4. Requested while unsubscribed, then subscribed: the new subscription is
+  // protected from the start.
+  publication->setSubscribed(false);
+  const auto unsubscribe_deadline = std::chrono::steady_clock::now() + 10s;
+  while (publication->track() != nullptr && std::chrono::steady_clock::now() < unsubscribe_deadline) {
+    std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_EQ(publication->track(), nullptr) << "Timed out waiting for unsubscription";
+  ASSERT_TRUE(publication->setFecProtection(fixed_high));
+  publication->setSubscribed(true);
+  publication = waitForSubscribedPublication(subscriber_room, publisher_identity, track_name, 10s);
+  ASSERT_NE(publication, nullptr) << "Timed out waiting for resubscription";
+  std::this_thread::sleep_for(kProtectedWindow);
+  const InboundVideoCounters resubscribed = readInboundVideoCounters(publication->track());
+
+  running.store(false, std::memory_order_relaxed);
+  video_thread.join();
+  if (track->publication() != nullptr) {
+    lockLocalParticipant(publisher_room)->unpublishTrack(track->publication()->sid());
+  }
+
+  const auto print = [](const char* step, const InboundVideoCounters& c) {
+    std::cout << "[FlexFEC] " << step << ": frames_decoded=" << c.frames_decoded
+              << " fec_packets_received=" << c.fec_packets_received
+              << " fec_packets_discarded=" << c.fec_packets_discarded << std::endl;
+  };
+  print("1 subscribed, no request", unrequested);
+  print("2 fixed/high requested", is_protected);
+  print("3 disabled (window start)", disabled_start);
+  print("3 disabled (window end)", disabled_end);
+  print("4 requested before resubscribing", resubscribed);
+
+  EXPECT_GT(unrequested.frames_decoded, 0u);
+  EXPECT_EQ(unrequested.fec_packets_received, 0u);
+  EXPECT_GT(is_protected.fec_packets_received, unrequested.fec_packets_received);
+  EXPECT_GT(disabled_end.frames_decoded, disabled_start.frames_decoded);
+  EXPECT_EQ(disabled_end.fec_packets_received, disabled_start.fec_packets_received);
+  EXPECT_GT(resubscribed.frames_decoded, 0u);
+  EXPECT_GT(resubscribed.fec_packets_received, 0u);
 }
 
 } // namespace livekit::test
