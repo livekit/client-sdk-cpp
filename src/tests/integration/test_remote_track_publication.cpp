@@ -108,4 +108,66 @@ TEST_F(RemoteTrackPublicationServerTest, PublicationControlsRoundTripAndDeduplic
   }
 }
 
+TEST_F(RemoteTrackPublicationServerTest, FecProtectionRequestsAreAccepted) {
+  failIfNotConfigured();
+
+  Room publisher_room;
+  Room subscriber_room;
+  const RoomOptions options;
+
+  ASSERT_TRUE(subscriber_room.connect(config_.url, config_.token_b, options));
+  ASSERT_TRUE(publisher_room.connect(config_.url, config_.token_a, options));
+
+  const std::string publisher_identity = lockLocalParticipant(publisher_room)->identity();
+  ASSERT_TRUE(waitForParticipant(&subscriber_room, publisher_identity, 10s));
+
+  const std::string track_name = "remote-fec-protection";
+  auto source = std::make_shared<VideoSource>(640, 360);
+  auto track = LocalVideoTrack::createLocalVideoTrack(track_name, source);
+  TrackPublishOptions publish_options;
+  publish_options.source = TrackSource::SOURCE_CAMERA;
+  // Publisher FEC only applies without simulcast.
+  publish_options.simulcast = false;
+  publish_options.fec = FecProtection{FecProtectionMode::Fixed, FecProtectionLevel::Medium};
+  ASSERT_NO_THROW(lockLocalParticipant(publisher_room)->publishTrack(track, publish_options));
+
+  std::shared_ptr<RemoteTrackPublication> publication;
+  const auto subscription_deadline = std::chrono::steady_clock::now() + 10s;
+  while (std::chrono::steady_clock::now() < subscription_deadline) {
+    auto publisher = subscriber_room.remoteParticipant(publisher_identity).lock();
+    if (publisher != nullptr) {
+      for (const auto& [sid, candidate] : publisher->trackPublications()) {
+        (void)sid;
+        if (candidate != nullptr && candidate->name() == track_name && candidate->subscribed() &&
+            candidate->track() != nullptr) {
+          publication = candidate;
+          break;
+        }
+      }
+    }
+    if (publication != nullptr) {
+      break;
+    }
+    std::this_thread::sleep_for(10ms);
+  }
+
+  ASSERT_NE(publication, nullptr) << "Timed out waiting for remote video subscription";
+  ASSERT_EQ(publication->kind(), TrackKind::KIND_VIDEO);
+  EXPECT_FALSE(publication->simulcasted());
+
+  EXPECT_TRUE(publication->setFecProtection(FecProtection{FecProtectionMode::Fixed, FecProtectionLevel::High}));
+  EXPECT_TRUE(
+      publication->setFecProtection(FecProtection{FecProtectionMode::Adaptive, FecProtectionLevel::Unspecified}));
+  EXPECT_TRUE(publication->setFecProtection(FecProtection{}));
+
+  // The protection is kept across resubscriptions, so it can be set while
+  // unsubscribed.
+  publication->setSubscribed(false);
+  EXPECT_TRUE(publication->setFecProtection(FecProtection{FecProtectionMode::Minimum, FecProtectionLevel::Low}));
+
+  if (track->publication() != nullptr) {
+    lockLocalParticipant(publisher_room)->unpublishTrack(track->publication()->sid());
+  }
+}
+
 } // namespace livekit::test
