@@ -17,7 +17,9 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <stdexcept>
 
+#include "livekit/fec_protection.h"
 #include "livekit/local_track_publication.h"
 #include "livekit/remote_track_publication.h"
 #include "livekit/track.h"
@@ -144,6 +146,23 @@ TEST(RemoteTrackPublicationControlsTest, RejectsQualityUpdateForNonSimulcastPubl
 
   EXPECT_FALSE(publication.setVideoQuality(VideoQuality::LOW));
   EXPECT_EQ(publication.videoQuality(), VideoQuality::HIGH);
+}
+
+TEST(RemoteTrackPublicationControlsTest, RejectsFecProtectionForAudioPublication) {
+  RemoteTrackPublication publication(makeOwnedPub(proto::TrackKind::KIND_AUDIO));
+
+  EXPECT_FALSE(
+      publication.setFecProtection(FecProtection{FecProtectionMode::Adaptive, FecProtectionLevel::Unspecified}));
+}
+
+TEST(RemoteTrackPublicationControlsTest, FecProtectionDoesNotRequireSubscription) {
+  // Unlike the quality and dimension controls, FEC protection may be requested
+  // before subscribing, so an unsubscribed video publication reaches the FFI
+  // handle check, which throws for the zero test handle.
+  RemoteTrackPublication publication(makeOwnedPub(proto::TrackKind::KIND_VIDEO));
+
+  EXPECT_THROW(publication.setFecProtection(FecProtection{FecProtectionMode::Fixed, FecProtectionLevel::High}),
+               std::runtime_error);
 }
 
 } // namespace livekit::test
