@@ -19,6 +19,8 @@
 #include <livekit/livekit.h>
 
 #include <chrono>
+#include <stdexcept>
+#include <string_view>
 
 namespace livekit::test {
 namespace {
@@ -31,10 +33,10 @@ protected:
   void TearDown() override { shutdown(); }
 };
 
-TEST_F(GstreamerAudioTest, CapturesSyntheticPcmAndReportsFormatAndStats) {
+TEST_F(GstreamerAudioTest, PreservesFiniteInputBeyondAppsinkQueueCapacity) {
   capture::GstreamerAudioSourceConfig config;
   config.pipeline =
-      "audiotestsrc wave=sine samplesperbuffer=480 num-buffers=8 ! "
+      "audiotestsrc wave=sine samplesperbuffer=480 num-buffers=24 ! "
       "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
       "appsink name=lk_audio_appsink";
 
@@ -57,7 +59,7 @@ TEST_F(GstreamerAudioTest, CapturesSyntheticPcmAndReportsFormatAndStats) {
   const auto finished = joined.get();
   ASSERT_TRUE(finished.ok()) << finished.error().message;
   EXPECT_EQ(finished.value().exit, capture::CaptureExit::EndOfStream);
-  EXPECT_EQ(finished.value().frames_captured, 8u);
+  EXPECT_EQ(finished.value().frames_captured, 24u);
 }
 
 TEST_F(GstreamerAudioTest, RechunksStereoBuffersIntoTenMsFrames) {
@@ -82,6 +84,42 @@ TEST_F(GstreamerAudioTest, RechunksStereoBuffersIntoTenMsFrames) {
   ASSERT_TRUE(finished.ok()) << finished.error().message;
   EXPECT_EQ(finished.value().exit, capture::CaptureExit::EndOfStream);
   EXPECT_EQ(finished.value().frames_captured, 8u);
+}
+
+TEST_F(GstreamerAudioTest, RejectsPcmFrameLargerThanRtcCapacityAtCreation) {
+  capture::GstreamerAudioSourceConfig config;
+  config.sample_rate = 768100; // 7681 mono samples in 10 ms, one more than RTC allows.
+  config.pipeline = "audiotestsrc is-live=true ! appsink name=lk_audio_appsink";
+
+  auto pending = capture::GstreamerAudioCaptureSource::create(config);
+  ASSERT_EQ(pending.wait_for(10s), std::future_status::ready);
+  try {
+    (void)pending.get();
+    FAIL() << "Expected creation to reject the oversized PCM frame";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string_view(error.what()).find("PCM frame exceeds WebRTC's limit"), std::string_view::npos);
+  }
+}
+
+TEST_F(GstreamerAudioTest, ReportsPartialFinalFrameAsSourceError) {
+  capture::GstreamerAudioSourceConfig config;
+  config.pipeline =
+      "audiotestsrc samplesperbuffer=481 num-buffers=1 ! "
+      "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
+      "appsink name=lk_audio_appsink";
+
+  auto pending = capture::GstreamerAudioCaptureSource::create(config);
+  ASSERT_EQ(pending.wait_for(10s), std::future_status::ready);
+  const auto created = pending.get();
+  ASSERT_TRUE(created.ok()) << created.error().message;
+  const auto source = created.value();
+  ASSERT_TRUE(source->start().ok());
+  auto joined = source->join();
+  ASSERT_EQ(joined.wait_for(10s), std::future_status::ready);
+  const auto finished = joined.get();
+  ASSERT_FALSE(finished.ok());
+  EXPECT_EQ(finished.error().kind, capture::CaptureErrorKind::Source);
+  EXPECT_NE(finished.error().message.find("final PCM frame contains 1 samples; expected 480"), std::string::npos);
 }
 
 } // namespace
