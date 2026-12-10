@@ -28,6 +28,7 @@
 #include <livekit/data_stream.h>
 
 #include <condition_variable>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -88,6 +89,51 @@ private:
 };
 
 class DataStreamReceiveApiCloseTest : public DataStreamConformanceTest {};
+
+template <typename Reader>
+void expectClosedReaderReleased(std::shared_ptr<Reader> reader) {
+  const std::weak_ptr<Reader> weak = reader;
+  reader->close();
+  reader.reset();
+  const auto deadline = std::chrono::steady_clock::now() + kStreamTimeout;
+  while (!weak.expired() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(10ms);
+  }
+  EXPECT_TRUE(weak.expired()) << "Room must not retain a closed reader until remote EOS";
+}
+
+TEST_F(DataStreamReceiveApiCloseTest, ClosedReadersAreReleasedBeforeRemoteEos) {
+  const auto text_topic = uniqueTopic("release_text");
+  const auto byte_topic = uniqueTopic("release_bytes");
+  const auto text_opened = std::make_shared<std::promise<std::shared_ptr<TextStreamReader>>>();
+  const auto byte_opened = std::make_shared<std::promise<std::shared_ptr<ByteStreamReader>>>();
+  auto text_future = text_opened->get_future();
+  auto byte_future = byte_opened->get_future();
+  receiverRoom().registerTextStreamHandler(
+      text_topic, [text_opened](auto reader, const std::string&) { text_opened->set_value(std::move(reader)); });
+  receiverRoom().registerByteStreamHandler(
+      byte_topic, [byte_opened](auto reader, const std::string&) { byte_opened->set_value(std::move(reader)); });
+
+  FfiPeer peer(senderRoom());
+  PeerTextOptions text_options;
+  text_options.topic = text_topic;
+  const auto text_writer = peer.openText(text_options);
+  ASSERT_TRUE(text_writer.ok) << text_writer.error;
+  PeerByteOptions byte_options;
+  byte_options.topic = byte_topic;
+  const auto byte_writer = peer.openBytes(byte_options);
+  ASSERT_TRUE(byte_writer.ok) << byte_writer.error;
+
+  ASSERT_EQ(text_future.wait_for(kStreamTimeout), std::future_status::ready);
+  ASSERT_EQ(byte_future.wait_for(kStreamTimeout), std::future_status::ready);
+  expectClosedReaderReleased(text_future.get());
+  expectClosedReaderReleased(byte_future.get());
+
+  ASSERT_TRUE(peer.writeText(text_writer.writer_handle, "discarded").ok);
+  ASSERT_TRUE(peer.writeBytes(byte_writer.writer_handle, "discarded").ok);
+  EXPECT_TRUE(peer.closeText(text_writer.writer_handle).ok);
+  EXPECT_TRUE(peer.closeBytes(byte_writer.writer_handle).ok);
+}
 
 // Rust: closer_ends_an_open_stream_once
 TEST_F(DataStreamReceiveApiCloseTest, CloseEndsAnOpenStreamOnce) {

@@ -142,6 +142,8 @@ public:
   ///
   /// Discards buffered chunks and wakes any thread blocked in readNext() or
   /// readAll(), which then return the end of the stream. Idempotent.
+  /// This only closes the C++ reader: the current FFI cannot cancel an
+  /// incremental receive operation in the SDK core.
   void close();
 
   /// @brief Metadata associated with this stream.
@@ -218,6 +220,8 @@ public:
   ///
   /// Discards buffered chunks and wakes any thread blocked in readNext() or
   /// readAll(), which then return the end of the stream. Idempotent.
+  /// This only closes the C++ reader: the current FFI cannot cancel an
+  /// incremental receive operation in the SDK core.
   void close();
 
   /// @brief Metadata associated with this stream.

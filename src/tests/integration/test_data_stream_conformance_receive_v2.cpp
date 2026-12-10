@@ -288,52 +288,18 @@ TEST_F(DataStreamReceiveV2Test, V2CompressedTextReframesMultibyteUtf8) {
   const auto text = randomCjkText(60'000);
   ASSERT_TRUE(isValidUtf8(text));
   RawPacketSniffer sniffer(receiverRoom());
-  // Collect chunks individually to check each is valid UTF-8.
-  std::mutex mutex;
-  std::condition_variable cv;
   std::vector<std::string> chunks;
-  bool done = false;
-  std::string error;
-  std::thread reader_thread;
-  receiverRoom().registerTextStreamHandler(topic, [&](std::shared_ptr<TextStreamReader> reader, const std::string&) {
-    reader_thread = std::thread([&, reader] {
-      std::vector<std::string> local;
-      std::string local_error;
-      try {
-        std::string chunk;
-        while (reader->readNext(chunk)) {
-          local.push_back(chunk);
-        }
-      } catch (const std::exception& e) {
-        local_error = e.what();
-      }
-      const std::scoped_lock<std::mutex> lock(mutex);
-      chunks = std::move(local);
-      error = std::move(local_error);
-      done = true;
-      cv.notify_all();
-    });
-  });
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic, [&](const std::string& chunk) { chunks.push_back(chunk); });
   FfiPeer peer(senderRoom());
 
   PeerTextOptions opts;
   opts.topic = topic;
   ASSERT_TRUE(peer.sendText(text, opts).ok);
 
-  bool finished = false;
-  {
-    std::unique_lock<std::mutex> lock(mutex);
-    finished = cv.wait_for(lock, kStreamTimeout, [&] { return done; });
-  }
-  receiverRoom().unregisterTextStreamHandler(topic);
-  if (!finished) {
-    if (reader_thread.joinable()) {
-      reader_thread.detach();
-    }
-    FAIL() << "compressed multibyte v2 stream was never delivered";
-  }
-  reader_thread.join();
-  EXPECT_TRUE(error.empty()) << error;
+  ASSERT_TRUE(collector.waitFor(1)) << "compressed multibyte v2 stream was never delivered";
+  const auto stream = collector.only();
+  ASSERT_FALSE(stream.errored) << stream.error;
   std::string joined;
   for (const auto& c : chunks) {
     EXPECT_TRUE(isValidUtf8(c)) << "a delivered chunk split a multibyte character";

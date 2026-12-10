@@ -61,17 +61,10 @@ std::vector<std::string> splitUtf8(const std::string& s, std::size_t max_bytes) 
   while (i < n) {
     std::size_t end = std::min(i + max_bytes, n);
 
-    // If end points into a UTF-8 continuation byte, walk back to a lead byte.
-    // NOTE: end is an index into the string; ensure end < n before indexing.
+    // Only an interior boundary can split a code point; n already includes
+    // the complete final character.
     while (end > i && end < n && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) {
       --end;
-    }
-    // If end==n, we may still have landed on a continuation byte due to min().
-    while (end > i && end == n && (static_cast<unsigned char>(s[end - 1]) & 0xC0) == 0x80) {
-      // Walk back until we hit a lead byte boundary.
-      // This isn't perfect but is consistent with your earlier intent.
-      --end;
-      // If we backed up too far, fall through to fallback.
     }
 
     if (end == i) {

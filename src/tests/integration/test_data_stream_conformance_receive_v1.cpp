@@ -42,6 +42,27 @@ namespace livekit::test::ds {
 
 class DataStreamReceiveV1Test : public DataStreamConformanceTest {};
 
+TEST_F(DataStreamReceiveV1Test, CppTextWriterPreservesTrailingMultibyteCharacters) {
+  const auto topic = uniqueTopic("cpp_utf8");
+  TextStreamCollector collector;
+  collector.registerOn(receiverRoom(), topic);
+  const std::vector<std::string> suffixes{"\xC3\xA9", "\xE4\xBD\xA0\xE5\xA5\xBD", "\xF0\x9F\x91\x8B"};
+  std::size_t received = 0;
+  for (const auto& suffix : suffixes) {
+    for (const std::size_t prefix_size : {std::size_t{0}, kMtu - 1, kMtu, kMtu + 1}) {
+      const std::string text = std::string(prefix_size, 'x') + suffix;
+      TextStreamWriter writer(*lockLocalParticipant(senderRoom()), topic);
+      writer.write(text);
+      writer.close();
+      ASSERT_TRUE(collector.waitFor(++received));
+      const auto streams = collector.streams();
+      ASSERT_EQ(streams.size(), received);
+      EXPECT_FALSE(streams.back().errored) << streams.back().error;
+      EXPECT_EQ(streams.back().content, text);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // v1 multi-packet streams (hand-built header / chunk / trailer packets)
 // ---------------------------------------------------------------------------
