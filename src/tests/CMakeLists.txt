@@ -64,6 +64,9 @@ target_link_libraries(livekit_test_common INTERFACE
   $<$<PLATFORM_ID:Windows>:ws2_32>
 )
 
+# Standalone interactive testers; these are not registered with CTest.
+add_subdirectory(manual)
+
 # ============================================================================
 # Benchmark Utilities (shared by all test types)
 # ============================================================================
@@ -84,6 +87,7 @@ file(GLOB UNIT_TEST_SOURCES
 
 if(NOT LIVEKIT_CAPTURE_ENABLED)
   list(REMOVE_ITEM UNIT_TEST_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_audio_capture.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_capture_source.cpp")
 endif()
 
