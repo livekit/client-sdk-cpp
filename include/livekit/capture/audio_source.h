@@ -61,6 +61,8 @@ struct GstreamerAudioSourceConfig {
   /// @brief GStreamer launch description.
   ///
   /// @note Must contain `appsink name=lk_audio_appsink`.
+  /// A full appsink queue applies backpressure by default. For live inputs
+  /// that prefer recent audio, set `drop=true` on the appsink to discard old buffers.
   std::string pipeline;
 
   /// @brief Output sample rate in Hz.
@@ -80,10 +82,10 @@ class LIVEKIT_API GstreamerAudioCaptureSource {
 public:
   /// @brief Create a GStreamer audio capture source asynchronously.
   ///
-  /// Completes asynchronously after Rust initializes the producer and RTC
-  /// source. Keep the future to overlap setup with other work, or await it
-  /// immediately. Destroying the future does not wait for creation; an
-  /// abandoned result is released when creation completes.
+  /// Rust starts the pipeline during creation. The capture pump begins
+  /// forwarding audio to the RTC source when @ref start() is called.
+  /// Destroying the future does not wait for creation; an abandoned result
+  /// is released when creation completes.
   ///
   /// @param config Pipeline and fixed PCM output format.
   /// @return Future containing the created source on success.
@@ -100,11 +102,16 @@ public:
   GstreamerAudioCaptureSource(GstreamerAudioCaptureSource&&) = delete;
   GstreamerAudioCaptureSource& operator=(GstreamerAudioCaptureSource&&) = delete;
 
-  /// @brief Negotiated fixed PCM format.
+  /// @brief Configured fixed PCM format.
   /// @return Audio format reported by Rust.
   AudioCaptureFormat format() const noexcept;
 
   /// @brief RTC audio source fed by the capture pump.
+  ///
+  /// The pump owns frame submission and its RTC queue. Avoid calling
+  /// `captureFrame()` or `clearQueue()` on this source. `queuedDuration()`
+  /// only tracks submissions from C++ and does not measure the pump's queue.
+  ///
   /// @return Owned audio source suitable for `LocalAudioTrack::createLocalAudioTrack()`.
   std::shared_ptr<AudioSource> audioSource() const noexcept;
 
@@ -117,6 +124,8 @@ public:
   ///
   /// Call @ref join() to synchronize and retrieve the terminal result.
   /// Stopping an already-finished capture is a no-op.
+  /// Stopping capture does not guarantee pipeline EOS or finalization of an
+  /// output file on another branch of the pipeline.
   ///
   /// @return Success when Rust acknowledges the request.
   /// @throws std::runtime_error If the request cannot be completed.
@@ -127,6 +136,8 @@ public:
   /// Call @ref stop() first for an unbounded pipeline. The returned
   /// @ref CaptureResult includes the number of accepted 10 ms frames and exit reason.
   /// Join may be called only once after a successful @ref start().
+  /// A finite stream with samples left over at EOS returns a source error
+  /// if those samples do not form a complete 10 ms frame.
   ///
   /// @return Future containing terminal statistics or a structured capture error.
   /// @throws std::runtime_error When awaiting the future if transport, protocol,

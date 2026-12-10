@@ -132,12 +132,26 @@ auto result = capture->join().get().value();
 // result contains frames_captured (one frame = 10 ms of audio) and exit.
 ```
 
-The negotiated `format()` reports sample rate, channel count, and samples per
-channel. Rust validates that pipeline caps match the requested fixed format.
-Unlike video resolution and codec discovery, audio requires an explicit fixed
-format (48 kHz and mono by default). Audio frames are always 10 ms. The pipeline
-must contain the named appsink. Audio capture does not expose video's `publishOptions()` helper;
-publish it with normal audio track options.
+`format()` reports the configured output sample rate, channel count, and samples
+per channel. The appsink requires that format (48 kHz mono by default), and the
+pump accepts complete 10 ms frames. Unsupported PCM formats can fail at setup
+with `std::runtime_error` from `create(...).get()`. Publish with normal audio
+track options.
+
+The pipeline starts during `create()`, and the pump starts forwarding audio when
+you call `start()`. By default a full appsink queue applies backpressure. For
+live inputs where recent audio matters more than preserving buffered audio, use
+`appsink name=lk_audio_appsink drop=true` to discard older buffers when the queue
+fills.
+
+Use `audioSource()` to create a local track. Rust owns frame submission and the
+100 ms RTC input queue. Avoid `captureFrame()` and `clearQueue()` on this source.
+`queuedDuration()` measures submissions from C++ and does not report the Rust
+pump's queue.
+
+For finite inputs, `join()` returns a source error if the stream ends with a
+partial 10 ms frame. Stopping capture flushes the pipeline during teardown and
+does not guarantee EOS or finalization of a file on a separate pipeline branch.
 
 ## GStreamer encoded pipelines
 
