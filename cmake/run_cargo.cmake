@@ -25,6 +25,10 @@ endif()
 set(ARGS build --package livekit-ffi)
 if(NOT CFG STREQUAL "Debug")
   list(APPEND ARGS --release)
+  if(CMAKE_HOST_APPLE)
+    # Rust's post-link stripping can misalign the Mach-O __LINKEDIT string pool.
+    set(ENV{CARGO_PROFILE_RELEASE_STRIP} "none")
+  endif()
 endif()
 
 if(DEFINED CARGO_FEATURES AND NOT CARGO_FEATURES STREQUAL "")
