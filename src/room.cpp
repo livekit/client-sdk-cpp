@@ -16,6 +16,8 @@
 
 #include "livekit/room.h"
 
+#include <iterator>
+
 #include "data_stream_proto_converter.h"
 #include "ffi.pb.h"
 #include "ffi_client.h"
@@ -1420,10 +1422,14 @@ void Room::onEvent(const FfiEvent& event) {
 
 void Room::endStreamReaders(const TextStreamReaderMap& text_readers, const ByteStreamReaderMap& byte_readers) {
   for (const auto& kv : text_readers) {
-    kv.second->onStreamEnded({}, std::string(kDisconnectedWhileReceiving));
+    if (const auto reader = kv.second.lock()) {
+      reader->onStreamEnded({}, std::string(kDisconnectedWhileReceiving));
+    }
   }
   for (const auto& kv : byte_readers) {
-    kv.second->onStreamEnded({}, std::string(kDisconnectedWhileReceiving));
+    if (const auto reader = kv.second.lock()) {
+      reader->onStreamEnded({}, std::string(kDisconnectedWhileReceiving));
+    }
   }
 }
 
@@ -1437,10 +1443,13 @@ bool Room::dispatchStreamReaderEvent(const FfiEvent& event) {
       if (it == text_stream_readers_.end()) {
         return true; // Not ours (another room) or already ended.
       }
-      reader = it->second;
-      if (ev.has_eos()) {
+      reader = it->second.lock();
+      if (!reader || ev.has_eos()) {
         text_stream_readers_.erase(it);
       }
+    }
+    if (!reader) {
+      return true;
     }
     if (ev.has_chunk_received()) {
       reader->onChunkReceived(ev.chunk_received().content());
@@ -1461,10 +1470,13 @@ bool Room::dispatchStreamReaderEvent(const FfiEvent& event) {
       if (it == byte_stream_readers_.end()) {
         return true;
       }
-      reader = it->second;
-      if (ev.has_eos()) {
+      reader = it->second.lock();
+      if (!reader || ev.has_eos()) {
         byte_stream_readers_.erase(it);
       }
+    }
+    if (!reader) {
+      return true;
     }
     if (ev.has_chunk_received()) {
       const std::string& content = ev.chunk_received().content();
@@ -1495,6 +1507,9 @@ void Room::onTextStreamOpened(const proto::TextStreamOpened& opened, RoomDelegat
       handler = it->second;
       reader = std::make_shared<TextStreamReader>(fromProto(owned.info()));
       // Register before read_incremental so no chunk can arrive unrouted.
+      for (auto r = text_stream_readers_.begin(); r != text_stream_readers_.end();) {
+        r = r->second.expired() ? text_stream_readers_.erase(r) : std::next(r);
+      }
       text_stream_readers_[reader_handle] = reader;
     }
   }
@@ -1543,6 +1558,9 @@ void Room::onByteStreamOpened(const proto::ByteStreamOpened& opened, RoomDelegat
       handler = it->second;
       reader = std::make_shared<ByteStreamReader>(fromProto(owned.info()));
       // Register before read_incremental so no chunk can arrive unrouted.
+      for (auto r = byte_stream_readers_.begin(); r != byte_stream_readers_.end();) {
+        r = r->second.expired() ? byte_stream_readers_.erase(r) : std::next(r);
+      }
       byte_stream_readers_[reader_handle] = reader;
     }
   }

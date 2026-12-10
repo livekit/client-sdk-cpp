@@ -49,6 +49,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -298,33 +299,37 @@ struct ReceivedStream {
 };
 
 /// Registers a stream handler on `topic` and reads every stream that arrives
-/// on its own thread. Readers that never end (e.g. a stream the SDK failed to
-/// decode) leave their thread blocked; such threads are detached on
-/// destruction, since the reader cannot be unblocked without API that only
-/// exists after the FFI reader port.
+/// on its own thread. Destruction closes pending readers and joins their
+/// threads before returning, including when a test exits early.
 template <typename Reader, typename Info>
 class StreamCollector {
 public:
+  using Chunk = std::conditional_t<std::is_same_v<Reader, TextStreamReader>, std::string, std::vector<std::uint8_t>>;
+
   StreamCollector() : state_(std::make_shared<State>()) {}
 
   ~StreamCollector() {
     std::vector<std::thread> threads;
+    std::vector<std::weak_ptr<Reader>> readers;
     {
       const std::scoped_lock<std::mutex> lock(state_->mutex);
       // Room may already have copied the handler for invocation outside its lock.
       state_->stopping = true;
       threads.swap(state_->threads);
+      readers.swap(state_->readers);
     }
     if (room_ != nullptr) {
       unregister(*room_, topic_);
     }
-    for (auto& t : threads) {
-      // Give readers a moment to finish, then detach the stragglers.
-      if (waitDone(t.get_id(), 2s)) {
-        t.join();
-      } else {
-        t.detach();
+    // Failure paths must wake readers before joining, while captured test
+    // state is still alive.
+    for (const auto& weak : readers) {
+      if (const auto reader = weak.lock()) {
+        reader->close();
       }
+    }
+    for (auto& t : threads) {
+      t.join();
     }
   }
 
@@ -333,16 +338,19 @@ public:
   StreamCollector(StreamCollector&&) = delete;
   StreamCollector& operator=(StreamCollector&&) = delete;
 
-  void registerOn(Room& room, const std::string& topic) {
+  void registerOn(Room& room, const std::string& topic, std::function<void(const Chunk&)> on_chunk = {}) {
     room_ = &room;
     topic_ = topic;
-    registerHandler(room, topic, [state = state_](std::shared_ptr<Reader> reader, const std::string& identity) {
-      const std::scoped_lock<std::mutex> lock(state->mutex);
-      if (state->stopping) {
-        return;
-      }
-      state->threads.emplace_back([state, reader, identity] { read(*state, reader, identity); });
-    });
+    registerHandler(room, topic,
+                    [state = state_, on_chunk](std::shared_ptr<Reader> reader, const std::string& identity) {
+                      const std::scoped_lock<std::mutex> lock(state->mutex);
+                      if (state->stopping) {
+                        return;
+                      }
+                      state->readers.push_back(reader);
+                      state->threads.emplace_back(
+                          [state, reader, identity, on_chunk] { read(*state, reader, identity, on_chunk); });
+                    });
   }
 
   /// Waits until `count` streams have finished (successfully or with an error).
@@ -379,13 +387,14 @@ private:
     std::mutex mutex;
     std::condition_variable cv;
     std::vector<std::thread> threads;
-    std::vector<std::thread::id> done_threads;
+    std::vector<std::weak_ptr<Reader>> readers;
     std::vector<ReceivedStream<Info>> finished;
     std::size_t opened = 0;
     bool stopping = false;
   };
 
-  static void read(State& state, const std::shared_ptr<Reader>& reader, const std::string& identity) {
+  static void read(State& state, const std::shared_ptr<Reader>& reader, const std::string& identity,
+                   const std::function<void(const Chunk&)>& on_chunk) {
     {
       const std::scoped_lock<std::mutex> lock(state.mutex);
       ++state.opened;
@@ -397,6 +406,9 @@ private:
     try {
       Chunk chunk;
       while (reader->readNext(chunk)) {
+        if (on_chunk) {
+          on_chunk(chunk);
+        }
         out.content.append(chunk.begin(), chunk.end());
         ++out.chunk_count;
       }
@@ -409,24 +421,9 @@ private:
     {
       const std::scoped_lock<std::mutex> lock(state.mutex);
       state.finished.push_back(std::move(out));
-      state.done_threads.push_back(std::this_thread::get_id());
     }
     state.cv.notify_all();
   }
-
-  bool waitDone(std::thread::id id, std::chrono::milliseconds timeout) const {
-    std::unique_lock<std::mutex> lock(state_->mutex);
-    return state_->cv.wait_for(lock, timeout, [&] {
-      for (const auto& d : state_->done_threads) {
-        if (d == id) {
-          return true;
-        }
-      }
-      return false;
-    });
-  }
-
-  using Chunk = std::conditional_t<std::is_same_v<Reader, TextStreamReader>, std::string, std::vector<std::uint8_t>>;
 
   template <typename H>
   static void registerHandler(Room& room, const std::string& topic, H handler) {

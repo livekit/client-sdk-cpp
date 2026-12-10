@@ -366,10 +366,10 @@ private:
   // Data stream
   std::unordered_map<std::string, TextStreamHandler> text_stream_handlers_;
   std::unordered_map<std::string, ByteStreamHandler> byte_stream_handlers_;
-  // Active incoming stream readers, keyed by FFI reader handle id. A reader is
-  // removed when its end-of-stream event arrives or the room shuts down.
-  using TextStreamReaderMap = std::unordered_map<std::uint64_t, std::shared_ptr<TextStreamReader>>;
-  using ByteStreamReaderMap = std::unordered_map<std::uint64_t, std::shared_ptr<ByteStreamReader>>;
+  // Applications own incoming readers; routing must not keep ignored or closed
+  // readers and their buffered data alive until a remote EOS.
+  using TextStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<TextStreamReader>>;
+  using ByteStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<ByteStreamReader>>;
   TextStreamReaderMap text_stream_readers_;
   ByteStreamReaderMap byte_stream_readers_;
   // The E2EE manager is owned by the room and is not shared with other objects.
