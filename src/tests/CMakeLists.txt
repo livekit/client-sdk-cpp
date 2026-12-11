@@ -190,6 +190,7 @@ endif()
 if(INTEGRATION_TEST_SOURCES)
   add_executable(livekit_integration_tests
     ${INTEGRATION_TEST_SOURCES}
+    common/data_stream_test_utils.cpp
     ${BENCHMARK_UTILS_SOURCES}
   )
 
