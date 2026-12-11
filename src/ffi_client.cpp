@@ -1506,11 +1506,10 @@ std::future<Result<capture::CaptureResult, capture::CaptureError>> FfiClient::jo
   return future;
 }
 
-std::future<Result<std::shared_ptr<capture::GstreamerAudioCaptureSource>, capture::CaptureError>>
-FfiClient::newAudioCaptureSourceAsync(proto::NewAudioCaptureSourceRequest request,
-                                      const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send) {
-  using Outcome = Result<std::shared_ptr<capture::GstreamerAudioCaptureSource>, capture::CaptureError>;
-  constexpr const char* kOperation = "GstreamerAudioCaptureSource::create: ";
+std::future<Result<std::shared_ptr<capture::AudioCaptureSource>, capture::CaptureError>>
+FfiClient::newAudioCaptureSourceAsync(proto::NewAudioCaptureSourceRequest request) {
+  using Outcome = Result<std::shared_ptr<capture::AudioCaptureSource>, capture::CaptureError>;
+  static constexpr const char* kOperation = "AudioCaptureSource::create: ";
   if (!isInitialized()) {
     return captureExceptionFuture<Outcome>(std::string(kOperation) + "LiveKit is not initialized");
   }
@@ -1524,13 +1523,12 @@ FfiClient::newAudioCaptureSourceAsync(proto::NewAudioCaptureSourceRequest reques
         try {
           const auto& callback = event.new_audio_capture_source();
           if (callback.has_error()) {
-            throw std::runtime_error("GstreamerAudioCaptureSource::create: Rust source setup failed: " +
-                                     callback.error());
+            throw std::runtime_error(std::string(kOperation) + "Rust source setup failed: " + callback.error());
           }
           if (!callback.has_source()) {
-            throw std::runtime_error("GstreamerAudioCaptureSource::create: callback is missing source or error");
+            throw std::runtime_error(std::string(kOperation) + "callback is missing source or error");
           }
-          promise.set_value(Outcome::success(capture::GstreamerAudioCaptureSource::fromOwned(callback.source())));
+          promise.set_value(Outcome::success(capture::AudioCaptureSource::fromOwned(callback.source())));
         } catch (...) {
           promise.set_exception(std::current_exception());
         }
@@ -1540,7 +1538,7 @@ FfiClient::newAudioCaptureSourceAsync(proto::NewAudioCaptureSourceRequest reques
   proto::FfiRequest ffi_request;
   ffi_request.mutable_new_audio_capture_source()->CopyFrom(request);
   try {
-    const auto response = send ? send(ffi_request) : sendRequest(ffi_request);
+    const auto response = sendRequest(ffi_request);
     if (!response.has_new_audio_capture_source() || !response.new_audio_capture_source().IsInitialized() ||
         response.new_audio_capture_source().async_id() != async_id) {
       throw std::runtime_error("invalid new_audio_capture_source acknowledgement (missing or mismatched async_id)");

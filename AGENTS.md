@@ -85,7 +85,7 @@ Be sure to update the directory layout in this file if the directory layout chan
 |------|-------------|
 | `include/livekit/` | Public API headers (what SDK consumers include) |
 | `include/livekit/capture/` | Capture API headers; installed only for capture-enabled SDKs |
-| `include/livekit/capture/capture_source.h` | Compatibility umbrella exposing all audio/video capture APIs |
+| `include/livekit/capture/capture_source.h` | Umbrella header for audio and video capture |
 | `include/livekit/capture/audio_source.h` | Audio capture APIs and configurations |
 | `include/livekit/capture/video_source.h` | Video capture API and configurations |
 | `include/livekit/capture/capture_types.h` | Shared capture results, errors, and exit reasons |
@@ -137,7 +137,7 @@ To create an installable SDK bundle, use the same build command with
 `build.cmd release --bundle --prefix C:\path\to\livekit-sdk`.
 
 Capture sources are selected with `LIVEKIT_CAPTURE` / `--capture[=list]`:
-`none`, `all`, or a comma-separated subset of `gstreamer`, `pattern`, `clock`.
+`none`, `all`, or a comma-separated subset of `gstreamer`, `pattern`, `clock`, `tone`.
 `LIVEKIT_CAPTURE_ENABLED` is 0 or 1. Release workflows publish separate
 `-capture` bundles (all sources) and validate them via `src/tests/packaging/`.
 

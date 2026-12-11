@@ -187,9 +187,8 @@ public:
   // result rather than subscribing to an unsolicited completion event.
   std::future<Result<capture::CaptureResult, capture::CaptureError>> joinCaptureAsync(
       std::uint64_t capture_handle, const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send = {});
-  std::future<Result<std::shared_ptr<capture::GstreamerAudioCaptureSource>, capture::CaptureError>>
-  newAudioCaptureSourceAsync(proto::NewAudioCaptureSourceRequest request,
-                             const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send = {});
+  std::future<Result<std::shared_ptr<capture::AudioCaptureSource>, capture::CaptureError>> newAudioCaptureSourceAsync(
+      proto::NewAudioCaptureSourceRequest request);
 #endif
 
 private:

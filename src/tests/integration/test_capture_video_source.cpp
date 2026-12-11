@@ -19,8 +19,7 @@
 /// Publishes the built-in pattern and clock sources and verifies that a second
 /// participant receives video through the SFU without per-frame FFI traffic.
 ///
-/// All of them require the Rust FFI built with capture-source support
-/// (-DLIVEKIT_CAPTURE=all); otherwise they skip.
+/// Each case requires its corresponding capture backend in the Rust build.
 
 #include <livekit/capture/video_source.h>
 
@@ -62,8 +61,15 @@ Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError> createCap
 class CaptureSourceServerTest : public LiveKitTestBase, public ::testing::WithParamInterface<bool> {};
 
 TEST_P(CaptureSourceServerTest, CaptureSourcePublishesFramesEndToEnd) {
-#if !LIVEKIT_CAPTURE_ENABLED
-  GTEST_SKIP() << "livekit-ffi built without capture support; configure with -DLIVEKIT_CAPTURE=all";
+#if !defined(LIVEKIT_TEST_CAPTURE_CLOCK)
+  if (GetParam()) {
+    GTEST_SKIP() << "clock capture backend is disabled";
+  }
+#endif
+#if !defined(LIVEKIT_TEST_CAPTURE_PATTERN)
+  if (!GetParam()) {
+    GTEST_SKIP() << "pattern capture backend is disabled";
+  }
 #endif
   failIfNotConfigured();
 

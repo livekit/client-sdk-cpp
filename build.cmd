@@ -94,7 +94,7 @@ set "ARG=%~1"
 if /I "!ARG:~0,10!"=="--capture=" (
     set "CAPTURE_OVERRIDE=!ARG:~10!"
     if "!CAPTURE_OVERRIDE!"=="" (
-        echo ERROR: --capture= requires a value ^(gstreamer, pattern, clock, or all^)
+        echo ERROR: --capture= requires a value ^(gstreamer, pattern, clock, tone, or all^)
         exit /b 1
     )
     shift
@@ -177,8 +177,8 @@ if /I "!CAPTURE_CHECK!"=="all" exit /b 0
 set "CAPTURE_CHECK=!CAPTURE_CHECK:,= !"
 set "CAPTURE_INVALID="
 for %%T in (!CAPTURE_CHECK!) do (
-    if /I not "%%T"=="gstreamer" if /I not "%%T"=="pattern" if /I not "%%T"=="clock" (
-        echo ERROR: Unknown capture source '%%T'. Expected: gstreamer, pattern, clock, all, or none.
+    if /I not "%%T"=="gstreamer" if /I not "%%T"=="pattern" if /I not "%%T"=="clock" if /I not "%%T"=="tone" (
+        echo ERROR: Unknown capture source '%%T'. Expected: gstreamer, pattern, clock, tone, all, or none.
         set "CAPTURE_INVALID=1"
     )
 )
@@ -283,7 +283,7 @@ echo   help              Show this help
 echo.
 echo Options (for debug / release):
 echo   --capture[=list]  Enable capture sources ^(default: all^).
-echo                     list: gstreamer, pattern, clock ^(comma-separated^)
+echo                     list: gstreamer, pattern, clock, tone ^(comma-separated^)
 echo   --no-capture      Explicitly disable capture sources ^(the default^)
 echo   --bundle          Install the SDK bundle using cmake --install
 echo   --prefix ^<dir^>    Install prefix for --bundle ^(default: .\sdk-out\livekit-sdk^)

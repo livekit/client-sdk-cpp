@@ -88,7 +88,7 @@ Commands:
 
 Options (for debug / release):
   --capture[=list]         Enable capture sources (default: all).
-                           list: gstreamer, pattern, clock (comma-separated)
+                           list: gstreamer, pattern, clock, tone (comma-separated)
   --no-capture             Explicitly disable capture sources (the default)
   --bundle                 Install the SDK bundle using 'cmake --install'
   --prefix <dir>           Install prefix for --bundle
@@ -115,7 +115,7 @@ EOF
 }
 
 
-# Capture is none, all, or a comma-separated list of gstreamer, pattern, and clock.
+# Capture is none, all, or a comma-separated list of gstreamer, pattern, clock, and tone.
 validate_capture_value() {
   local lower token
   lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
@@ -125,9 +125,9 @@ validate_capture_value() {
   local IFS=','
   for token in ${lower}; do
     case "${token}" in
-      ""|gstreamer|pattern|clock) ;;
+      ""|gstreamer|pattern|clock|tone) ;;
       *)
-        echo "ERROR: Unknown capture source '${token}'. Expected: gstreamer, pattern, clock, all, or none."
+        echo "ERROR: Unknown capture source '${token}'. Expected: gstreamer, pattern, clock, tone, all, or none."
         exit 1
         ;;
     esac
@@ -161,7 +161,7 @@ parse_opts() {
       --capture=*)
         CAPTURE_OVERRIDE="${1#*=}"
         if [[ -z "${CAPTURE_OVERRIDE}" ]]; then
-          echo "ERROR: --capture= requires a value (gstreamer, pattern, clock, or all)"
+          echo "ERROR: --capture= requires a value (gstreamer, pattern, clock, tone, or all)"
           exit 1
         fi
         shift

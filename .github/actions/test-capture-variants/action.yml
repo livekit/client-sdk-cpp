@@ -19,7 +19,7 @@ inputs:
     description: SDK build preset without tests or examples (debug or release).
     default: release
   combinations:
-    description: Also validate each two-source combination.
+    description: Also validate the GStreamer, pattern, and clock pair combinations.
     default: 'false'
   verify-pixel-sources:
     description: Require successful GPU source creation on a prepared runner.
@@ -44,7 +44,14 @@ runs:
         sources: 'clock'
         verify-pixel-sources: ${{ inputs.verify-pixel-sources }}
         macos-arch: ${{ inputs.macos-arch }}
-    # Pixel-only variants run before installing GStreamer.
+    - name: Check tone bundle
+      uses: ./.github/actions/test-capture-variant
+      with:
+        preset: ${{ inputs.preset }}
+        sources: 'tone'
+        verify-pixel-sources: ${{ inputs.verify-pixel-sources }}
+        macos-arch: ${{ inputs.macos-arch }}
+    # Variants without GStreamer run before installing it.
     - name: Set up GStreamer dependencies
       uses: ./.github/actions/setup-capture
     - name: Check gstreamer bundle

@@ -690,9 +690,11 @@ TEST(CaptureSourceProtoTest, ResolutionMatchesUnsignedProtoFields) {
   }
 }
 
+#if defined(LIVEKIT_TEST_CAPTURE_PATTERN) || defined(LIVEKIT_TEST_CAPTURE_CLOCK)
 TEST_F(CaptureSourceCallbackTest, RustRejectsZeroDimensions) {
   for (const capture::CaptureResolution resolution :
        {capture::CaptureResolution{0, 720}, capture::CaptureResolution{1280, 0}}) {
+#if defined(LIVEKIT_TEST_CAPTURE_PATTERN)
     capture::PatternVideoSourceConfig pattern;
     pattern.resolution = resolution;
     pattern.framerate_fps = 30;
@@ -701,7 +703,9 @@ TEST_F(CaptureSourceCallbackTest, RustRejectsZeroDimensions) {
     expectException([&pattern_future] { return pattern_future.get(); },
                     "CaptureSource::create: Rust source setup failed: invalid request: "
                     "pattern source resolution must be non-zero");
+#endif
 
+#if defined(LIVEKIT_TEST_CAPTURE_CLOCK)
     capture::ClockVideoSourceConfig clock;
     clock.resolution = resolution;
     clock.framerate_fps = 30;
@@ -710,10 +714,12 @@ TEST_F(CaptureSourceCallbackTest, RustRejectsZeroDimensions) {
     expectException([&clock_future] { return clock_future.get(); },
                     "CaptureSource::create: Rust source setup failed: invalid request: "
                     "clock source resolution must be non-zero");
+#endif
   }
 }
 
 TEST_F(CaptureSourceCallbackTest, RustRejectsZeroFrameRate) {
+#if defined(LIVEKIT_TEST_CAPTURE_PATTERN)
   capture::PatternVideoSourceConfig pattern;
   pattern.resolution = {1280, 720};
   auto pattern_future = capture::CaptureSource::create(pattern);
@@ -721,7 +727,9 @@ TEST_F(CaptureSourceCallbackTest, RustRejectsZeroFrameRate) {
   expectException([&pattern_future] { return pattern_future.get(); },
                   "CaptureSource::create: Rust source setup failed: invalid request: "
                   "pattern source frame rate must be non-zero");
+#endif
 
+#if defined(LIVEKIT_TEST_CAPTURE_CLOCK)
   capture::ClockVideoSourceConfig clock;
   clock.resolution = {1280, 720};
   auto clock_future = capture::CaptureSource::create(clock);
@@ -729,8 +737,11 @@ TEST_F(CaptureSourceCallbackTest, RustRejectsZeroFrameRate) {
   expectException([&clock_future] { return clock_future.get(); },
                   "CaptureSource::create: Rust source setup failed: invalid request: "
                   "clock source frame rate must be non-zero");
+#endif
 }
+#endif
 
+#if defined(LIVEKIT_TEST_CAPTURE_GSTREAMER)
 TEST_F(CaptureSourceCallbackTest, RustRejectsEmptyGstreamerPipeline) {
   auto future = capture::CaptureSource::create(capture::GstreamerVideoSourceConfig{});
   ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
@@ -780,6 +791,7 @@ TEST_F(CaptureSourceCallbackTest, RustRejectsGstreamerResolutionMismatch) {
                         std::to_string(resolution.width) + "x" + std::to_string(resolution.height));
   }
 }
+#endif
 
 // Deliberately exercise invalid enum inputs at the public API boundary.
 // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
