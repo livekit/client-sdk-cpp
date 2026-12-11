@@ -36,16 +36,16 @@ struct AudioSourceAccess {
 
 namespace livekit::capture {
 
-struct GstreamerAudioCaptureSource::Impl {
+struct AudioCaptureSource::Impl {
   FfiHandle handle;
   AudioCaptureFormat format;
   std::shared_ptr<AudioSource> audio_source;
 };
 
-GstreamerAudioCaptureSource::GstreamerAudioCaptureSource() : impl_(std::make_unique<Impl>()) {}
-GstreamerAudioCaptureSource::~GstreamerAudioCaptureSource() = default;
+AudioCaptureSource::AudioCaptureSource() : impl_(std::make_unique<Impl>()) {}
+AudioCaptureSource::~AudioCaptureSource() = default;
 
-std::future<Result<std::shared_ptr<GstreamerAudioCaptureSource>, CaptureError>> GstreamerAudioCaptureSource::create(
+std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> AudioCaptureSource::create(
     const GstreamerAudioSourceConfig& config) {
   proto::NewAudioCaptureSourceRequest request;
   auto* gstreamer = request.mutable_gstreamer();
@@ -55,18 +55,26 @@ std::future<Result<std::shared_ptr<GstreamerAudioCaptureSource>, CaptureError>> 
   return FfiClient::instance().newAudioCaptureSourceAsync(std::move(request));
 }
 
-std::shared_ptr<GstreamerAudioCaptureSource> GstreamerAudioCaptureSource::fromOwned(
-    const proto::OwnedAudioCaptureSource& owned) {
+std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> AudioCaptureSource::create(
+    const ToneAudioSourceConfig& config) {
+  proto::NewAudioCaptureSourceRequest request;
+  auto* tone = request.mutable_tone();
+  tone->set_frequency_hz(config.frequency_hz);
+  tone->set_amplitude(config.amplitude);
+  return FfiClient::instance().newAudioCaptureSourceAsync(std::move(request));
+}
+
+std::shared_ptr<AudioCaptureSource> AudioCaptureSource::fromOwned(const proto::OwnedAudioCaptureSource& owned) {
   FfiHandle capture_handle(static_cast<uintptr_t>(owned.handle().id()));
   FfiHandle audio_handle(static_cast<uintptr_t>(owned.info().audio_source().handle().id()));
   const auto& info = owned.info();
   constexpr auto kMaxInt = static_cast<std::uint32_t>(std::numeric_limits<int>::max());
   if (!owned.IsInitialized() || info.sample_rate() == 0 || info.num_channels() == 0 ||
       info.samples_per_channel() == 0 || info.sample_rate() > kMaxInt || info.num_channels() > kMaxInt) {
-    throw std::runtime_error("GstreamerAudioCaptureSource::create: invalid audio capture source info");
+    throw std::runtime_error("AudioCaptureSource::create: invalid audio capture source info");
   }
 
-  std::shared_ptr<GstreamerAudioCaptureSource> source(new GstreamerAudioCaptureSource());
+  std::shared_ptr<AudioCaptureSource> source(new AudioCaptureSource());
   source->impl_->handle = std::move(capture_handle);
   source->impl_->format = {info.sample_rate(), info.num_channels(), info.samples_per_channel()};
   source->impl_->audio_source = AudioSourceAccess::adopt(std::move(audio_handle), static_cast<int>(info.sample_rate()),
@@ -74,19 +82,19 @@ std::shared_ptr<GstreamerAudioCaptureSource> GstreamerAudioCaptureSource::fromOw
   return source;
 }
 
-AudioCaptureFormat GstreamerAudioCaptureSource::format() const noexcept { return impl_->format; }
+AudioCaptureFormat AudioCaptureSource::format() const noexcept { return impl_->format; }
 
-std::shared_ptr<AudioSource> GstreamerAudioCaptureSource::audioSource() const noexcept { return impl_->audio_source; }
+std::shared_ptr<AudioSource> AudioCaptureSource::audioSource() const noexcept { return impl_->audio_source; }
 
-Result<void, CaptureError> GstreamerAudioCaptureSource::start() {
+Result<void, CaptureError> AudioCaptureSource::start() {
   return FfiClient::instance().controlCapture(impl_->handle.get(), true);
 }
 
-Result<void, CaptureError> GstreamerAudioCaptureSource::stop() {
+Result<void, CaptureError> AudioCaptureSource::stop() {
   return FfiClient::instance().controlCapture(impl_->handle.get(), false);
 }
 
-std::future<Result<CaptureResult, CaptureError>> GstreamerAudioCaptureSource::join() {
+std::future<Result<CaptureResult, CaptureError>> AudioCaptureSource::join() {
   return FfiClient::instance().joinCaptureAsync(impl_->handle.get());
 }
 

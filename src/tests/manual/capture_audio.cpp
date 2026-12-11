@@ -104,8 +104,10 @@ void publish(livekit::Room& room, const std::shared_ptr<livekit::LocalAudioTrack
 int capture(const Options& options) {
   livekit::capture::GstreamerAudioSourceConfig config;
   config.pipeline = options.pipeline;
+  config.sample_rate = 48000;
+  config.num_channels = 1;
   std::cout << "Opening audio pipeline...\n";
-  auto pending = livekit::capture::GstreamerAudioCaptureSource::create(config);
+  auto pending = livekit::capture::AudioCaptureSource::create(config);
   if (pending.wait_for(10s) != std::future_status::ready) {
     throw std::runtime_error("Audio source creation timed out");
   }

@@ -4,7 +4,8 @@
 
 The capture APIs connect Rust media producers to regular C++ track
 types. Media frames stay in Rust, so C++ does not send one FFI request per
-frame. The SDK supports video capture and GStreamer PCM audio capture.
+frame. The SDK supports video capture, GStreamer PCM audio capture, and a
+simulated PCM tone.
 
 | Configuration | Output | Runtime requirements |
 | --- | --- | --- |
@@ -12,13 +13,14 @@ frame. The SDK supports video capture and GStreamer PCM audio capture.
 | `ClockVideoSourceConfig` | GPU-rendered local time with millisecond precision | Compatible GPU adapter |
 | `GstreamerVideoSourceConfig` | Pre-encoded video from a GStreamer pipeline | GStreamer runtime and the pipeline's plugins |
 | `GstreamerAudioSourceConfig` | PCM S16LE audio into an `AudioSource` | GStreamer runtime and the pipeline's plugins |
+| `ToneAudioSourceConfig` | Real-time PCM sine tone into an `AudioSource` | None beyond the SDK |
 
 A custom SDK build can include all sources or a subset selected with
-`--capture=pattern,clock` or `--capture=gstreamer`. Release `-capture` bundles
+`--capture=pattern,clock`, `--capture=gstreamer`, or `--capture=tone`. Release `-capture` bundles
 include all sources. `LIVEKIT_CAPTURE_ENABLED` indicates that at least one
 source is enabled; creating a source omitted from the build reports
-a `std::runtime_error` through the returned future. Pattern/clock-only builds do
-not require GStreamer.
+a `std::runtime_error` through the returned future. GStreamer is required only
+for builds that select the GStreamer source.
 
 Native camera device capture and device enumeration are not part of this API.
 
@@ -32,7 +34,7 @@ install the API in `include/livekit/capture/`:
 
 | Header | Contents |
 | --- | --- |
-| `capture_source.h` | Umbrella for all capture APIs; existing callers can keep this include |
+| `capture_source.h` | Umbrella header for audio and video capture |
 | `audio_source.h` | Audio capture and its configurations |
 | `video_source.h` | Video capture and its configurations |
 | `capture_types.h` | Shared capture results, errors, and exit reasons |
@@ -104,12 +106,7 @@ capture.
 
 ## GStreamer audio capture
 
-`GstreamerAudioSourceConfig` follows the naming of `GstreamerVideoSourceConfig`.
-Both source APIs create asynchronously and use
-the same `start()`, `stop()`, and `join()` lifecycle, `CaptureResult`, and
-`CaptureError` types.
-
-`GstreamerAudioCaptureSource` asynchronously creates a fixed-format PCM S16LE
+`AudioCaptureSource` asynchronously creates a fixed-format PCM S16LE
 pipeline and owns the `AudioSource` fed by its Rust capture pump. Publish that
 source through a normal `LocalAudioTrack`, then use the same start, stop, and
 join lifecycle as video capture:
@@ -122,7 +119,7 @@ config.pipeline = "audiotestsrc ! audioconvert ! "
 config.sample_rate = 48000;
 config.num_channels = 1;
 
-auto capture = livekit::capture::GstreamerAudioCaptureSource::create(config).get().value();
+auto capture = livekit::capture::AudioCaptureSource::create(config).get().value();
 auto track = livekit::LocalAudioTrack::createLocalAudioTrack("gstreamer", capture->audioSource());
 participant->publishTrack(track);
 capture->start().value();
@@ -132,11 +129,10 @@ auto result = capture->join().get().value();
 // result contains frames_captured (one frame = 10 ms of audio) and exit.
 ```
 
-`format()` reports the configured output sample rate, channel count, and samples
-per channel. The appsink requires that format (48 kHz mono by default), and the
-pump accepts complete 10 ms frames. Unsupported PCM formats can fail at setup
-with `std::runtime_error` from `create(...).get()`. Publish with normal audio
-track options.
+Set the sample rate and channel count to match the PCM you send to the appsink.
+`format()` reports those values and the samples per channel in each 10 ms frame.
+Unsupported PCM formats can fail at setup with `std::runtime_error` from
+`create(...).get()`. Publish with normal audio track options.
 
 The pipeline starts during `create()`, and the pump starts forwarding audio when
 you call `start()`. By default a full appsink queue applies backpressure. For
@@ -152,6 +148,25 @@ pump's queue.
 For finite inputs, `join()` returns a source error if the stream ends with a
 partial 10 ms frame. Stopping capture flushes the pipeline during teardown and
 does not guarantee EOS or finalization of a file on a separate pipeline branch.
+
+## Tone audio capture
+
+Build with `--capture=tone` or `--capture=all`. Set the frequency and peak
+amplitude in `ToneAudioSourceConfig` to generate a real-time sine wave without
+an input device. The output is 48 kHz mono in 10 ms frames. Frequency must be
+greater than 0 and below 24000 Hz. Peak amplitude can range from 0 (silence)
+to 1 (full scale).
+
+```cpp
+auto capture = livekit::capture::AudioCaptureSource::create(
+    livekit::capture::ToneAudioSourceConfig{425.0, 0.5}).get().value();
+auto track = livekit::LocalAudioTrack::createLocalAudioTrack("tone", capture->audioSource());
+// Publish the track with normal audio track options.
+capture->start().value();
+// Later, when shutting down:
+capture->stop().value();
+auto result = capture->join().get().value();
+```
 
 ## GStreamer encoded pipelines
 

@@ -19,7 +19,7 @@
 #include "livekit/build.h"
 
 #if !LIVEKIT_CAPTURE_ENABLED && !defined(LIVEKIT_BUILDING_SDK)
-#error "Audio capture requires a capture-enabled LiveKit SDK; rebuild with --capture=gstreamer."
+#error "Audio capture requires a capture-enabled LiveKit SDK; rebuild with --capture=gstreamer or --capture=tone."
 #endif
 
 #include <cstdint>
@@ -66,19 +66,27 @@ struct GstreamerAudioSourceConfig {
   std::string pipeline;
 
   /// @brief Output sample rate in Hz.
-  std::uint32_t sample_rate = 48000;
+  std::uint32_t sample_rate = 0;
 
   /// @brief Number of interleaved output channels.
-  std::uint32_t num_channels = 1;
+  std::uint32_t num_channels = 0;
 };
 
-/// @brief GStreamer audio capture source backed by a Rust capture pump.
+/// @brief Configuration for a real-time sine tone with 48 kHz mono PCM output.
+struct ToneAudioSourceConfig {
+  /// @brief Frequency in Hz, strictly between 0 and 24000.
+  double frequency_hz = 0;
+
+  /// @brief Peak amplitude from 0 (silence) to 1 (full scale).
+  double amplitude = 0;
+};
+
+/// @brief Audio capture source backed by a Rust capture pump.
 ///
-/// Creation builds the pipeline asynchronously. The object owns both the
-/// capture pump and the returned @ref AudioSource. Keep it alive while a local
-/// audio track uses that source. This type is not safe for concurrent lifecycle
-/// calls.
-class LIVEKIT_API GstreamerAudioCaptureSource {
+/// The object owns both the capture pump and the returned @ref AudioSource.
+/// Keep it alive while a local audio track uses that source. Synchronize
+/// concurrent lifecycle calls externally.
+class LIVEKIT_API AudioCaptureSource {
 public:
   /// @brief Create a GStreamer audio capture source asynchronously.
   ///
@@ -92,15 +100,29 @@ public:
   /// @throws std::runtime_error When awaiting the future if setup, transport,
   /// protocol validation, or SDK shutdown fails.
   /// @throws std::bad_alloc If allocation fails.
-  [[nodiscard]] static std::future<Result<std::shared_ptr<GstreamerAudioCaptureSource>, CaptureError>> create(
+  [[nodiscard]] static std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> create(
       const GstreamerAudioSourceConfig& config);
 
-  ~GstreamerAudioCaptureSource();
+  /// @brief Create a PCM sine tone source asynchronously.
+  ///
+  /// The tone begins when @ref start() is called and runs until stopped.
+  /// Destroying the future does not wait for creation; an abandoned result
+  /// is released when creation completes.
+  ///
+  /// @param config Frequency and amplitude of the tone.
+  /// @return Future containing the created source on success.
+  /// @throws std::runtime_error When awaiting the future if setup, transport,
+  /// protocol validation, or SDK shutdown fails.
+  /// @throws std::bad_alloc If allocation fails.
+  [[nodiscard]] static std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> create(
+      const ToneAudioSourceConfig& config);
 
-  GstreamerAudioCaptureSource(const GstreamerAudioCaptureSource&) = delete;
-  GstreamerAudioCaptureSource& operator=(const GstreamerAudioCaptureSource&) = delete;
-  GstreamerAudioCaptureSource(GstreamerAudioCaptureSource&&) = delete;
-  GstreamerAudioCaptureSource& operator=(GstreamerAudioCaptureSource&&) = delete;
+  ~AudioCaptureSource();
+
+  AudioCaptureSource(const AudioCaptureSource&) = delete;
+  AudioCaptureSource& operator=(const AudioCaptureSource&) = delete;
+  AudioCaptureSource(AudioCaptureSource&&) = delete;
+  AudioCaptureSource& operator=(AudioCaptureSource&&) = delete;
 
   /// @brief Configured fixed PCM format.
   /// @return Audio format reported by Rust.
@@ -115,7 +137,7 @@ public:
   /// @return Owned audio source suitable for `LocalAudioTrack::createLocalAudioTrack()`.
   std::shared_ptr<AudioSource> audioSource() const noexcept;
 
-  /// @brief Start pumping pipeline audio into the RTC source.
+  /// @brief Start pumping audio into the RTC source.
   /// @return Success when Rust acknowledges the request.
   /// @throws std::runtime_error If the request cannot be completed.
   [[nodiscard]] Result<void, CaptureError> start();
@@ -124,8 +146,8 @@ public:
   ///
   /// Call @ref join() to synchronize and retrieve the terminal result.
   /// Stopping an already-finished capture is a no-op.
-  /// Stopping capture does not guarantee pipeline EOS or finalization of an
-  /// output file on another branch of the pipeline.
+  /// For GStreamer, stopping capture does not guarantee pipeline EOS or
+  /// finalization of an output file on another branch of the pipeline.
   ///
   /// @return Success when Rust acknowledges the request.
   /// @throws std::runtime_error If the request cannot be completed.
@@ -133,7 +155,7 @@ public:
 
   /// @brief Wait asynchronously for capture to finish and return audio statistics.
   ///
-  /// Call @ref stop() first for an unbounded pipeline. The returned
+  /// Call @ref stop() first for a tone or other unbounded source. The returned
   /// @ref CaptureResult includes the number of accepted 10 ms frames and exit reason.
   /// Join may be called only once after a successful @ref start().
   /// A finite stream with samples left over at EOS returns a source error
@@ -147,8 +169,8 @@ public:
 private:
   friend class livekit::FfiClient;
 
-  GstreamerAudioCaptureSource();
-  static std::shared_ptr<GstreamerAudioCaptureSource> fromOwned(const proto::OwnedAudioCaptureSource& owned);
+  AudioCaptureSource();
+  static std::shared_ptr<AudioCaptureSource> fromOwned(const proto::OwnedAudioCaptureSource& owned);
 
   struct Impl;
   std::unique_ptr<Impl> impl_;

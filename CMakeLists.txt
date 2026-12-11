@@ -21,7 +21,7 @@ option(LIVEKIT_BUILD_TESTS "Build LiveKit tests" OFF)
 # Capture sources for the Rust FFI. Comma-separated subset of gstreamer,
 # pattern, and clock, or all / none. Empty means none.
 set(LIVEKIT_CAPTURE "" CACHE STRING
-  "Capture sources: none, all, or comma-separated gstreamer,pattern,clock")
+  "Capture sources: none, all, or comma-separated gstreamer,pattern,clock,tone")
 set_property(CACHE LIVEKIT_CAPTURE PROPERTY STRINGS
   "" none all gstreamer pattern clock)
 
@@ -183,7 +183,7 @@ set(_lk_capture_tokens "")
 if(_lk_capture_lower STREQUAL "" OR _lk_capture_lower STREQUAL "none")
   # Capture disabled.
 elseif(_lk_capture_lower STREQUAL "all")
-  set(_lk_capture_tokens "clock;gstreamer;pattern")
+  set(_lk_capture_tokens "clock;gstreamer;pattern;tone")
 else()
   string(REPLACE "," ";" _lk_capture_tokens "${_lk_capture_lower}")
 endif()
@@ -199,10 +199,12 @@ foreach(_token IN LISTS _lk_capture_tokens)
     list(APPEND _lk_capture_features "capture-pattern")
   elseif(_token STREQUAL "clock")
     list(APPEND _lk_capture_features "capture-clock")
+  elseif(_token STREQUAL "tone")
+    list(APPEND _lk_capture_features "capture-tone")
   else()
     message(FATAL_ERROR
       "Unknown LIVEKIT_CAPTURE source '${_token}'. "
-      "Expected: gstreamer, pattern, clock, all, or none.")
+      "Expected: gstreamer, pattern, clock, tone, all, or none.")
   endif()
 endforeach()
 if(_lk_capture_features)
@@ -481,8 +483,8 @@ add_library(livekit SHARED
 # Conditionally compile capture sources
 if(LIVEKIT_CAPTURE_ENABLED)
   target_sources(livekit PRIVATE
-    src/audio_capture_source.cpp
-    src/capture_source.cpp
+    src/capture_audio_source.cpp
+    src/capture_video_source.cpp
   )
 endif()
 

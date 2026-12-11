@@ -64,6 +64,13 @@ target_link_libraries(livekit_test_common INTERFACE
   $<$<PLATFORM_ID:Windows>:ws2_32>
 )
 
+foreach(_source IN ITEMS clock gstreamer pattern tone)
+  string(TOUPPER "${_source}" _source_upper)
+  if("capture-${_source}" IN_LIST _lk_capture_features)
+    target_compile_definitions(livekit_test_common INTERFACE "LIVEKIT_TEST_CAPTURE_${_source_upper}=1")
+  endif()
+endforeach()
+
 # Standalone interactive testers; these are not registered with CTest.
 add_subdirectory(manual)
 
@@ -87,8 +94,8 @@ file(GLOB UNIT_TEST_SOURCES
 
 if(NOT LIVEKIT_CAPTURE_ENABLED)
   list(REMOVE_ITEM UNIT_TEST_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_audio_capture.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_capture_source.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_capture_audio_source.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_capture_video_source.cpp")
 endif()
 
 if(UNIT_TEST_SOURCES)
@@ -188,7 +195,7 @@ file(GLOB INTEGRATION_TEST_SOURCES
 
 if(NOT LIVEKIT_CAPTURE_ENABLED)
   list(REMOVE_ITEM INTEGRATION_TEST_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_capture_source.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_capture_video_source.cpp")
 endif()
 
 if(INTEGRATION_TEST_SOURCES)

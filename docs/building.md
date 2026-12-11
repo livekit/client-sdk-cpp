@@ -511,6 +511,7 @@ Available sources (comma-separated; each maps to `capture-*` on `livekit-ffi`):
 | `gstreamer` | GStreamer pipelines (needs GStreamer at build and runtime) |
 | `pattern` | GPU test pattern |
 | `clock` | GPU wall clock |
+| `tone` | Real-time PCM sine tone (no GStreamer dependency) |
 
 Special values: `none` or empty (disabled), `all` (every source).
 `LIVEKIT_CAPTURE_ENABLED` is 1 when any source is selected; installed
@@ -535,8 +536,8 @@ for the selected backends. Creating a source omitted from the SDK build fails
 through the returned future with `std::runtime_error`.
 Capture-enabled bundles install the public API under `include/livekit/capture/`;
 standard bundles omit that directory. Use `<livekit/capture/video_source.h>`
-for video and `<livekit/capture/audio_source.h>` for GStreamer PCM capture.
-`<livekit/capture/capture_source.h>` remains the umbrella that includes both
+for video and `<livekit/capture/audio_source.h>` for PCM capture from GStreamer or tone.
+`<livekit/capture/capture_source.h>` is the umbrella that includes both
 headers and their shared types from `<livekit/capture/capture_types.h>`.
 The source-tree audio and video headers also reject use in a standard build.
 `share/livekit/build-info.json` in an installed bundle describes the same build
