@@ -25,6 +25,38 @@
 
 namespace livekit::test::ds {
 
+TEST(StreamCollectorTest, DestructionClosesAndJoinsBlockedTextReader) {
+  Room room;
+  const auto reader = std::make_shared<TextStreamReader>(TextStreamInfo{});
+  {
+    TextStreamCollector collector;
+    collector.registerOn(room, "blocked-text");
+    const auto callback = RoomTestAccess::textStreamHandler(room, "blocked-text");
+    ASSERT_TRUE(callback);
+    callback(reader, "sender");
+    ASSERT_TRUE(collector.waitForOpened(1));
+  }
+  std::string chunk;
+  EXPECT_FALSE(reader->readNext(chunk));
+  EXPECT_EQ(reader.use_count(), 1);
+}
+
+TEST(StreamCollectorTest, DestructionClosesAndJoinsBlockedByteReader) {
+  Room room;
+  const auto reader = std::make_shared<ByteStreamReader>(ByteStreamInfo{});
+  {
+    ByteStreamCollector collector;
+    collector.registerOn(room, "blocked-bytes");
+    const auto callback = RoomTestAccess::byteStreamHandler(room, "blocked-bytes");
+    ASSERT_TRUE(callback);
+    callback(reader, "sender");
+    ASSERT_TRUE(collector.waitForOpened(1));
+  }
+  std::vector<std::uint8_t> chunk;
+  EXPECT_FALSE(reader->readNext(chunk));
+  EXPECT_EQ(reader.use_count(), 1);
+}
+
 TEST(StreamCollectorTest, LateTextCallbackDoesNotRetainReaderAfterDestruction) {
   Room room;
   TextStreamHandler late_callback;
