@@ -286,6 +286,16 @@ bool Room::shutdown(bool disconnect_ffi, DisconnectReason reason, bool notify_de
     connection_state_ = ConnectionState::Disconnected;
   }
 
+  // Wake readers still waiting on data. Their handles were consumed by
+  // read_incremental, so there is nothing to drop.
+  //
+  // This must happen before any blocking cleanup below. The routing maps were
+  // just emptied, so a later EOS can no longer reach these readers, and a
+  // thread parked in readNext() would never wake on its own. Subscription
+  // shutdown joins those threads, so leaving this until after it deadlocks any
+  // caller that reads a stream from a track frame callback.
+  endStreamReaders(text_stream_readers_to_clear, byte_stream_readers_to_clear);
+
   bool shutdown_ok = true;
   if (local_participant_to_cleanup) {
     try {
@@ -334,10 +344,6 @@ bool Room::shutdown(bool disconnect_ffi, DisconnectReason reason, bool notify_de
       shutdown_ok = false;
     }
   }
-
-  // Wake readers still waiting on data. Their handles were consumed by
-  // read_incremental, so there is nothing to drop.
-  endStreamReaders(text_stream_readers_to_clear, byte_stream_readers_to_clear);
 
   local_participant_to_cleanup.reset();
   remote_participants_to_clear.clear();
