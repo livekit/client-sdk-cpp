@@ -46,46 +46,71 @@ namespace livekit::test::ds {
 /// exactly when (and whether) each reader is read or closed.
 class ReaderCapture {
 public:
+  ReaderCapture() : state_(std::make_shared<State>()) {}
+
   void registerOn(Room& room, const std::string& topic) {
-    room.registerTextStreamHandler(topic, [this](std::shared_ptr<TextStreamReader> reader, const std::string&) {
-      {
-        const std::scoped_lock<std::mutex> lock(mutex_);
-        readers_.push_back(std::move(reader));
-      }
-      cv_.notify_all();
-    });
+    room_ = &room;
+    topic_ = topic;
+    // The handler holds shared state rather than `this`: Room may already have
+    // copied it for invocation outside its lock, so unregistering alone cannot
+    // stop a call that is already in flight.
+    room.registerTextStreamHandler(topic,
+                                   [state = state_](std::shared_ptr<TextStreamReader> reader, const std::string&) {
+                                     {
+                                       const std::scoped_lock<std::mutex> lock(state->mutex);
+                                       if (state->stopping) {
+                                         return;
+                                       }
+                                       state->readers.push_back(std::move(reader));
+                                     }
+                                     state->cv.notify_all();
+                                   });
   }
 
   std::shared_ptr<TextStreamReader> waitForReader(std::size_t index) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    if (!cv_.wait_for(lock, kStreamTimeout, [&] { return readers_.size() > index; })) {
+    std::unique_lock<std::mutex> lock(state_->mutex);
+    if (!state_->cv.wait_for(lock, kStreamTimeout, [&] { return state_->readers.size() > index; })) {
       return nullptr;
     }
-    return readers_[index];
+    return state_->readers[index];
   }
 
   std::size_t count() {
-    const std::scoped_lock<std::mutex> lock(mutex_);
-    return readers_.size();
+    const std::scoped_lock<std::mutex> lock(state_->mutex);
+    return state_->readers.size();
   }
 
   ~ReaderCapture() {
-    const std::scoped_lock<std::mutex> lock(mutex_);
-    for (auto& r : readers_) {
+    std::vector<std::shared_ptr<TextStreamReader>> readers;
+    {
+      const std::scoped_lock<std::mutex> lock(state_->mutex);
+      state_->stopping = true;
+      readers.swap(state_->readers);
+    }
+    if (room_ != nullptr) {
+      room_->unregisterTextStreamHandler(topic_);
+    }
+    for (auto& r : readers) {
       r->close();
     }
   }
 
-  ReaderCapture() = default;
   ReaderCapture(const ReaderCapture&) = delete;
   ReaderCapture& operator=(const ReaderCapture&) = delete;
   ReaderCapture(ReaderCapture&&) = delete;
   ReaderCapture& operator=(ReaderCapture&&) = delete;
 
 private:
-  std::mutex mutex_;
-  std::condition_variable cv_;
-  std::vector<std::shared_ptr<TextStreamReader>> readers_;
+  struct State {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::vector<std::shared_ptr<TextStreamReader>> readers;
+    bool stopping = false;
+  };
+
+  std::shared_ptr<State> state_;
+  Room* room_ = nullptr;
+  std::string topic_;
 };
 
 class DataStreamReceiveApiCloseTest : public DataStreamConformanceTest {};
