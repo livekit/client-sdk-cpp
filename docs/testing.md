@@ -126,10 +126,11 @@ Both bundle variants compile with `livekit/livekit.h`. The test runs without
 a LiveKit server.
 GStreamer-enabled runs require the pipeline's plugins. Set
 `LIVEKIT_VERIFY_PIXEL_SOURCES=ON` to also require successful pattern and clock
-creation when selected. This needs a compatible GPU or software adapter;
-creation failures fail the test. Without that option, an explicit missing-GPU-adapter error verifies that the
-backend is available but reports that creation was not exercised. Other errors
-still fail. Omitted pixel sources are always tested for rejection.
+creation when selected. A compatible graphics adapter or software renderer
+can satisfy this check. With the option enabled, any creation error fails
+the test. With it disabled, the test reports an unavailable graphics adapter
+and accepts that specific error. Other errors still fail. Omitted pixel
+sources are always tested for rejection.
 The consumer also checks `share/livekit/build-info.json`. Release jobs pass
 `LIVEKIT_EXPECT_VERSION` to check version metadata and the recorded Rust commit
 and FFI version through this same project.
@@ -206,12 +207,12 @@ or groups of scenarios:
   the local test room. It then verifies the disconnect and end-of-stream
   callbacks.
 - `capture-clock` repeatedly initializes the SDK, creates and publishes the
-  GPU-rendered clock capture source, starts and stops its frame pump, joins its
+  clock capture source, starts and stops its frame pump, joins its
   worker, unpublishes, disconnects, and shuts down. Each cycle must produce at
   least three frames, so the default 100-cycle run captures at least 300 frames
   (10 seconds of video at 30 fps).
-- `capture-pattern` exercises the same lifecycle with the GPU-rendered gradient
-  pattern capture source.
+- `capture-pattern` exercises the same lifecycle with the gradient pattern
+  capture source.
 - `capture-gstreamer-video` exercises the same lifecycle through an entirely
   software-based GStreamer pipeline (`videotestsrc` and `vp8enc`), including
   encoded-frame ingest and WebRTC passthrough.

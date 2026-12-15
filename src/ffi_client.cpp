@@ -472,13 +472,13 @@ bool FfiClient::cancelPendingByAsyncId(AsyncId async_id) {
 template <typename T>
 std::future<T> FfiClient::registerAsync(AsyncId async_id, std::function<bool(const proto::FfiEvent&)> match,
                                         std::function<void(const proto::FfiEvent&, std::promise<T>&)> handler,
-                                        const std::exception_ptr& cancellation_error) {
+                                        std::exception_ptr cancellation_error) {
   auto pending = std::make_unique<Pending<T>>();
   pending->async_id = async_id;
   auto fut = pending->promise.get_future();
   pending->match = std::move(match);
   pending->handler = std::move(handler);
-  pending->cancellation_error = cancellation_error;
+  pending->cancellation_error = std::move(cancellation_error);
   {
     const std::scoped_lock<std::mutex> guard(lock_);
     pending_by_id_.emplace(async_id, std::move(pending));
@@ -1387,10 +1387,7 @@ JoinOutcome captureJoinResult(const proto::JoinCaptureCallback& callback) {
   }
   const auto exit = finished.exit() == proto::CAPTURE_EXIT_END_OF_STREAM ? capture::CaptureExit::EndOfStream
                                                                          : capture::CaptureExit::Stopped;
-  capture::CaptureResult result;
-  result.frames_captured = finished.frames_captured();
-  result.exit = exit;
-  return JoinOutcome::success(result);
+  return JoinOutcome::success(capture::CaptureResult{finished.frames_captured(), exit});
 }
 
 } // namespace

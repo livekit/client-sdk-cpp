@@ -259,7 +259,7 @@ private:
   template <typename T>
   std::future<T> registerAsync(AsyncId async_id, std::function<bool(const proto::FfiEvent&)> match,
                                std::function<void(const proto::FfiEvent&, std::promise<T>&)> handler,
-                               const std::exception_ptr& cancellation_error = {});
+                               std::exception_ptr cancellation_error = {});
 
   // Generate a unique client-side async ID for request correlation
   AsyncId generateAsyncId();

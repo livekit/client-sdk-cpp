@@ -1,11 +1,10 @@
-# Capture sources
+# Capture Sources
 
-> **NOTE:** LiveKit Capture is not officially supported on Intel-based Macs.
+Capture sources expose the `livekit-capture` Rust crate in C++. This feature
+allows for easy and performant audio and video source creation and facilitates
+pumping frames into LiveKit tracks in the Rust layer, bypassing traditional setup 
+and FFI call overhead when pushing frames.
 
-The capture APIs connect Rust media producers to regular C++ track
-types. Media frames stay in Rust, so C++ does not send one FFI request per
-frame. The SDK supports video capture, GStreamer PCM audio capture, and a
-simulated PCM tone.
 
 | Configuration | Output | Runtime requirements |
 | --- | --- | --- |
@@ -15,218 +14,170 @@ simulated PCM tone.
 | `GstreamerAudioSourceConfig` | PCM S16LE audio into an `AudioSource` | GStreamer runtime and the pipeline's plugins |
 | `ToneAudioSourceConfig` | Real-time PCM sine tone into an `AudioSource` | None beyond the SDK |
 
-A custom SDK build can include all sources or a subset selected with
-`--capture=pattern,clock`, `--capture=gstreamer`, or `--capture=tone`. Release `-capture` bundles
-include all sources. `LIVEKIT_CAPTURE_ENABLED` indicates that at least one
-source is enabled; creating a source omitted from the build reports
-a `std::runtime_error` through the returned future. GStreamer is required only
-for builds that select the GStreamer source.
+To use `livekit-capture`, download a SDK release build with the `-capture` suffix
+for your platform/architecture, or build with `--capture=all`. If you only need
+certain sources, see the [capture build options](building.md#capture-sources).
 
-Native camera device capture and device enumeration are not part of this API.
+These examples assume you have initialized the SDK and connected `room` to LiveKit.
+Capture on Intel-based Macs is outside official support.
 
-## Build and release bundles
+## Set up a video capture source
 
-For build flags, release bundle naming, GStreamer prerequisites, and runtime
-requirements, see [Building — Capture sources](building.md#capture-sources).
-
-Capture types live in the `livekit::capture` namespace. Capture-enabled bundles
-install the API in `include/livekit/capture/`:
-
-| Header | Contents |
-| --- | --- |
-| `audio_capture_source.h` | Audio capture and its configurations |
-| `video_capture_source.h` | Video capture and its configurations |
-| `capture_types.h` | Shared capture results, errors, and exit reasons |
-
-Include the headers for the media you capture:
+Start with the built-in test pattern to give subscribers a visible signal.
+Pattern and clock use a compatible graphics adapter for offscreen rendering.
+A supported software renderer works too. If you build the SDK yourself,
+`--capture=pattern` is enough for this example.
 
 ```cpp
 #include <livekit/capture/video_capture_source.h>
-#include <livekit/capture/audio_capture_source.h>
-```
-
-Standard SDK bundles omit the `capture/` directory, and their other installed
-headers do not name it.
-
-## Create and publish a source
-
-Use `VideoCaptureSource` for video and `AudioCaptureSource` for audio.
-
-Rust validates capture configurations, including zero dimensions and frame rates,
-and reports failures as `std::runtime_error` when the returned future is awaited.
-Resolution dimensions use `std::uint32_t`, matching the protobuf and Rust types.
-The C++ wrapper rejects invalid enum values that cannot be serialized, using
-`std::invalid_argument`. For GStreamer, resolution and codec can be omitted to
-discover them from negotiated pipeline caps.
-Producer setup failures reported by Rust also throw `std::runtime_error` through
-that future.
-
-Discarding a creation future does not wait for creation to finish. Creation
-continues, and the source is released when the callback arrives.
-
-```cpp
 #include <livekit/livekit.h>
-#include <livekit/capture/video_capture_source.h>
 
-// The SDK is initialized, and room is connected.
-try {
-  auto pending = livekit::capture::VideoCaptureSource::create(
-      livekit::capture::PatternVideoSourceConfig{{1280, 720}, 30, livekit::capture::Pattern::Gradient});
-  // Other application setup can run while the producer is being constructed.
-  auto capture = pending.get().value();
-  // For a wall clock, use ClockVideoSourceConfig{{1280, 720}, 30} instead.
+#include <stdexcept>
 
-  auto track = livekit::LocalVideoTrack::createLocalVideoTrack("capture", capture->videoSource());
-  auto participant = room.localParticipant().lock();
-  if (!participant) {
-    return;
-  }
-  participant->publishTrack(track, capture->publishOptions());
-  capture->start().value(); // Rust rejection or a binding failure throws.
-
-  // Later, when shutting down:
-  capture->stop().value(); // Signals without waiting.
-  auto result = capture->join().get(); // Waits for cleanup.
-  if (!result) {
-    // Handle result.error().kind and result.error().message: a typed pump failure.
-    return;
-  }
-  auto stats = result.value(); // frames_captured and exit.
-} catch (const std::invalid_argument& error) {
-  // Handle an invalid C++ capture configuration using error.what().
-} catch (const std::runtime_error& error) {
-  // Handle setup, control, transport, protocol, or shutdown failure using error.what().
+// In your room-connected function:
+auto participant = room.localParticipant().lock();
+if (!participant) {
+  throw std::runtime_error("Local participant is unavailable");
 }
-```
 
-Keep `capture` alive while its track is published. `stop()` signals the pump to
-finish without waiting. `join()` consumes the running pump, waits for its
-thread to exit, and reports the exit reason and frame count. For unbounded
-sources, call `stop()` before `join()`. Destroying the source also stops
-capture.
+const livekit::capture::PatternVideoSourceConfig config{
+    {1280, 720}, 30, livekit::capture::Pattern::Gradient};
+auto capture = livekit::capture::VideoCaptureSource::create(config).get().value();
+auto track = livekit::LocalVideoTrack::createLocalVideoTrack("test-pattern", capture->videoSource());
 
-## GStreamer audio capture
-
-`AudioCaptureSource` asynchronously creates a fixed-format PCM S16LE
-pipeline and owns the `AudioSource` fed by its Rust capture pump. Publish that
-source through a normal `LocalAudioTrack`, then use the same start, stop, and
-join lifecycle as video capture:
-
-```cpp
-const livekit::capture::AudioFormat format{48000, 1};
-const livekit::capture::GstreamerAudioSourceConfig config{
-    "audiotestsrc ! audioconvert ! "
-    "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
-    "appsink name=lk_audio_appsink",
-    format};
-
-auto capture = livekit::capture::AudioCaptureSource::create(config).get().value();
-auto track = livekit::LocalAudioTrack::createLocalAudioTrack("gstreamer", capture->audioSource());
-participant->publishTrack(track);
+participant->publishTrack(track, capture->publishOptions());
 capture->start().value();
-
-capture->stop().value();
-auto result = capture->join().get().value();
-// result contains frames_captured (one frame = 10 ms of audio) and exit.
 ```
 
-Set the sample rate and channel count to match the PCM you send to the appsink.
-`format()` reports those two values. Each 10 ms frame contains the sample rate
-divided by 100 samples per channel.
-Unsupported PCM formats can fail at setup with `std::runtime_error` from
-`create(...).get()`. Publish with normal audio track options.
+For a wall clock, use `ClockVideoSourceConfig{{1280, 720}, 30}` and enable
+`--capture=clock`. It renders the capture machine’s local time. Both built-in
+sources take a resolution and frame rate.
 
-The pipeline starts during `create()`, and the pump starts forwarding audio when
-you call `start()`. By default a full appsink queue applies backpressure. For
-live inputs where recent audio matters more than preserving buffered audio, use
-`appsink name=lk_audio_appsink drop=true` to discard older buffers when the queue
-fills.
+### Publish encoded video from GStreamer
 
-Use `audioSource()` to create a local track. Rust owns frame submission and the
-100 ms RTC input queue. Avoid `captureFrame()` and `clearQueue()` on this source.
-`queuedDuration()` measures submissions from C++ and does not report the Rust
-pump's queue.
-
-For finite inputs, `join()` returns a source error if the stream ends with a
-partial 10 ms frame. Stopping capture flushes the pipeline during teardown and
-does not guarantee EOS or finalization of a file on a separate pipeline branch.
-
-## Tone audio capture
-
-Build with `--capture=tone` or `--capture=all`. Set the frequency, sample
-rate, and channel count in `ToneAudioSourceConfig` to
-generate a real-time sine wave without an input device. The sample rate must
-be a positive multiple of 100 for 10 ms frames, and the channel count must be
-nonzero. Frequency must be greater than zero and below half the sample rate.
-Peak amplitude can range from 0 (silence, the default) to 1 (full scale).
-
-```cpp
-const livekit::capture::AudioFormat format{48000, 1};
-const livekit::capture::ToneAudioSourceConfig config{
-    /*frequency_hz=*/425.0, /*amplitude=*/0.5, format};
-auto capture = livekit::capture::AudioCaptureSource::create(config).get().value();
-auto track = livekit::LocalAudioTrack::createLocalAudioTrack("tone", capture->audioSource());
-// Publish the track with normal audio track options.
-capture->start().value();
-// Later, when shutting down:
-capture->stop().value();
-auto result = capture->join().get().value();
-```
-
-## GStreamer encoded pipelines
-
-Provide `appsink name=lk_appsink`, or leave exactly one encoded video source pad
-unlinked so the source can attach its own sink:
+Use `--capture=gstreamer` and install the plugins your pipeline needs. Replace
+the test pattern configuration with a pipeline that delivers encoded video.
+This example uses a synthetic video source and a VP8 encoder.
 
 ```cpp
 livekit::capture::GstreamerVideoSourceConfig config;
-config.pipeline = "videotestsrc ! video/x-raw,width=1280,height=720,framerate=30/1 ! "
-                  "vp8enc name=lk_encoder deadline=1 ! appsink name=lk_appsink";
-config.rate_control = livekit::capture::GstreamerRateControl{
-    "lk_encoder", "target-bitrate", livekit::capture::GstreamerBitrateUnit::Bps};
-// Use the exception handling shown above for configuration and setup failures.
-auto capture = livekit::capture::VideoCaptureSource::create(config).get().value();
+config.pipeline =
+    "videotestsrc is-live=true ! video/x-raw,width=1280,height=720,framerate=30/1 ! "
+    "vp8enc deadline=1 ! appsink name=lk_appsink";
 ```
 
-The optional rate-control binding forwards WebRTC bitrate targets to the named
-encoder property. Without it, the pipeline uses its configured fixed bitrate.
-Use `capture->publishOptions()` when publishing: encoded sources require the
-source's codec, the `PreEncoded` encoder, and disabled simulcast, which override
-conflicting application options. All other application options are preserved.
-Pattern and clock sources preserve every application option, including explicit
-codec and simulcast choices. Rust supplies defaults for fields left unset.
+The pipeline can also leave one encoded video output pad unlinked so capture can
+attach its own sink. Leave `codec` and `resolution` unset to discover them from
+the pipeline, or provide them to validate the output.
 
-## Error contract
+Publish with `capture->publishOptions()` as in the quickstart. For encoded
+video, it selects the pipeline’s codec and the pre-encoded backend, and disables
+simulcast. You can pass your own track options to `publishOptions()` to set
+fields such as the track source. To let WebRTC adjust the bitrate in this
+pipeline, add `name=lk_encoder` to `vp8enc` and set `config.rate_control`
+to `GstreamerRateControl{"lk_encoder", "target-bitrate", GstreamerBitrateUnit::Bps}`.
 
-`CaptureErrorKind` matches the protobuf enum exactly:
+## Set up an audio capture source
 
-| C++ value | Protobuf value | Meaning |
-| --- | --- | --- |
-| `Source = 0` | `CAPTURE_ERROR_KIND_SOURCE = 0` | The running capture source failed or violated its contract. |
-| `Rtc = 1` | `CAPTURE_ERROR_KIND_RTC = 1` | The RTC source rejected a frame. |
-| `Panicked = 2` | `CAPTURE_ERROR_KIND_PANICKED = 2` | The pump thread panicked. |
+Start with a tone to check your audio path without a microphone. Use
+`--capture=tone` or a bundle that includes tone capture. Set the sample rate
+and channel count explicitly. Pick a frequency above zero and below half the
+sample rate, and an amplitude between 0 (silence) and 1 (full scale).
 
-A structured pump error received from Rust becomes a failed
-`Result<CaptureResult, CaptureError>` from `join()`. Its message and kind are
-preserved. Check the result before calling `value()` or `error()`.
+```cpp
+#include <livekit/capture/audio_capture_source.h>
+#include <livekit/livekit.h>
 
-Failures without a protobuf error kind throw a clear exception with the operation
-name and diagnostic. Invalid enum values that cannot be serialized throw
-`std::invalid_argument`. Rust configuration validation errors, uninitialized SDK
-use, transport failures, malformed responses, shutdown cancellation, and untyped
-errors from Rust throw `std::runtime_error`.
-`create()` and `join()` deliver these exceptions from the returned future's
-`get()`; `start()` and `stop()` throw directly. Exceptions are captured at the
-FFI callback boundary. They never unwind through Rust callbacks.
+#include <stdexcept>
 
-| Operation | Return type | Failure handling |
-| --- | --- | --- |
-| `create(config)` | `std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>>` | Configuration and untyped setup errors throw from `get()`. |
-| `start()` / `stop()` | `Result<void, CaptureError>` | Current control responses carry untyped strings, so rejection throws directly. |
-| `join()` | `std::future<Result<CaptureResult, CaptureError>>` | Structured pump errors use `error()`; binding failures throw from `get()`. |
+// In your room-connected function:
+auto participant = room.localParticipant().lock();
+if (!participant) {
+  throw std::runtime_error("Local participant is unavailable");
+}
 
-`CaptureResult` contains successful statistics only. Creation and control return
-successful results when their requests succeed; the current protocol supplies
-structured error kinds only for the terminal pump result. The SDK does not
-classify untyped Rust messages by parsing their text. Allocation failures may
-also throw.
+const livekit::capture::ToneAudioSourceConfig config{440.0, 0.25, {48000, 1}};
+auto capture = livekit::capture::AudioCaptureSource::create(config).get().value();
+auto track = livekit::LocalAudioTrack::createLocalAudioTrack("test-tone", capture->audioSource());
+
+participant->publishTrack(track, livekit::TrackPublishOptions{});
+capture->start().value();
+```
+
+### Capture audio from GStreamer
+
+Use `--capture=gstreamer` and install the plugins for your input. Replace the
+tone configuration with a pipeline that delivers interleaved signed 16-bit
+little-endian PCM to `appsink name=lk_audio_appsink`. A synthetic signal is a
+convenient way to verify the pipeline before choosing an input device.
+
+```cpp
+const livekit::capture::GstreamerAudioSourceConfig config{
+    "audiotestsrc is-live=true ! audioconvert ! audioresample ! "
+    "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
+    "appsink name=lk_audio_appsink",
+    {48000, 1}};
+```
+
+Match the sample rate and channel count in the configuration to the pipeline
+caps. Use a positive sample rate divisible by 100 and at least one channel.
+Capture groups samples into 10 ms frames. You can read the configured format
+with `capture->format()`.
+
+A full appsink queue pauses upstream delivery by default. For live inputs
+where the latest audio matters more than preserving buffered audio, add
+`drop=true` to the appsink to discard older buffers when the queue fills.
+The capture source feeds the track and manages its input queue. Use
+`audioSource()` to create the track and let capture handle frame submission
+and queue management.
+
+## Control and troubleshoot capture
+
+### Start, stop, and keep track of the source
+
+Keep the capture object alive while its track is published. `create()` prepares
+the producer asynchronously. GStreamer starts its pipeline during creation,
+and video creation may wait for the first output to discover the format.
+`start()` begins forwarding frames to the track.
+
+For a live source, call `stop()` to request shutdown and then wait for
+`join()` to finish. For a finite source, you can call `join()` after
+`start()` and let the source reach end of stream. Join once per capture.
+
+```cpp
+capture->stop().value();
+auto result = capture->join().get();
+if (!result) {
+  // Report result.error().message and result.error().kind.
+  return;
+}
+const auto stats = result.value();
+```
+
+`stats.exit` tells you whether capture stopped or reached end of stream.
+`stats.frames_captured` counts frames accepted by the RTC source. One frame is
+10 ms of PCM for audio, one pixel frame for rendered video, or one encoded
+access unit for encoded video. A finite audio input that ends with a partial
+10 ms frame reports a source error.
+
+Stopping GStreamer capture tears down the pipeline. If you use a separate
+pipeline branch to write a file, arrange for that branch to receive end of
+stream and finalize its output.
+
+### Diagnose setup and capture failures
+
+- **A capture header is missing.** Check that you installed a `-capture` bundle
+  or built with capture enabled. `LIVEKIT_CAPTURE_ENABLED` in
+  `<livekit/build.h>` indicates whether the build includes capture.
+- **Source creation fails.** Check the `cargo_features` list in the installed
+  `share/livekit/build-info.json` for the backend you want. For pattern and
+  clock, check that a compatible graphics adapter is available. For GStreamer
+  pipelines, check the plugins and negotiated caps.
+- **An operation throws.** Catch setup and callback exceptions when you call
+  `get()` on the future from `create()` or `join()`. Handle exceptions from
+  `start()` and `stop()` at the call site. Use the exception message to
+  diagnose configuration, transport, or SDK errors.
+- **`join()` returns a failed result.** Read the `CaptureError` message and
+  kind. `Source` points to the producer or its output, `Rtc` means the RTC
+  source rejected a frame, and `Panicked` means the capture worker stopped
+  after a panic.

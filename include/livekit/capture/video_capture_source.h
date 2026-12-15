@@ -125,7 +125,7 @@ struct PatternVideoSourceConfig {
   Pattern pattern = Pattern::Gradient;
 };
 
-/// @brief Wall clock with millisecond precision, rendered on the GPU.
+/// @brief Wall clock with millisecond precision.
 /// Shows the local time of the machine running the FFI server.
 struct ClockVideoSourceConfig {
   /// @brief Output resolution; both components must be positive.
@@ -178,7 +178,7 @@ public:
 
   /// @brief Create the built-in test pattern capture source.
   ///
-  /// Completes asynchronously after Rust initializes the GPU renderer.
+  /// Completes asynchronously after the offscreen renderer is ready.
   /// Keep the future to overlap setup with other work, or await it immediately.
   /// Destroying the future does not wait for creation; an abandoned result is
   /// released when creation completes.
@@ -194,7 +194,7 @@ public:
 
   /// @brief Create the built-in wall clock capture source.
   ///
-  /// Completes asynchronously after Rust initializes the GPU renderer.
+  /// Completes asynchronously after the offscreen renderer is ready.
   /// Keep the future to overlap setup with other work, or await it immediately.
   /// Destroying the future does not wait for creation; an abandoned result is
   /// released when creation completes.

@@ -199,13 +199,13 @@ wrap the right CMake preset for your platform and pick sensible defaults.
 
 GStreamer is required only when the selected sources include `gstreamer`.
 This includes `--capture` / `--capture=all` and release `-capture` bundles,
-which enable all three sources. Standard SDK builds and builds selecting only
-`pattern`, `clock`, or both do not require GStreamer.
+which enable all sources.
 
 For builds that include `gstreamer`, install GStreamer development libraries
 at build time and GStreamer libraries at runtime. The SDK does not redistribute
 these libraries or plugins. Install the runtime plugins required by your
-pipeline too. Pattern and clock sources need a compatible GPU adapter at runtime.
+pipeline too. Pattern and clock sources need a compatible graphics adapter
+at runtime. A supported software renderer can provide the adapter.
 
 **macOS:** Install both the official universal runtime and development packages
 from the [GStreamer downloads page](https://gstreamer.freedesktop.org/download/#macos).

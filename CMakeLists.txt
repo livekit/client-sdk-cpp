@@ -19,11 +19,11 @@ include(warnings)
 option(LIVEKIT_BUILD_EXAMPLES "Build LiveKit examples" OFF)
 option(LIVEKIT_BUILD_TESTS "Build LiveKit tests" OFF)
 # Capture sources for the Rust FFI. Comma-separated subset of gstreamer,
-# pattern, and clock, or all / none. Empty means none.
+# pattern, clock, and tone, or all / none. Empty means none.
 set(LIVEKIT_CAPTURE "" CACHE STRING
   "Capture sources: none, all, or comma-separated gstreamer,pattern,clock,tone")
 set_property(CACHE LIVEKIT_CAPTURE PROPERTY STRINGS
-  "" none all gstreamer pattern clock)
+  "" none all gstreamer pattern clock tone)
 
 # vcpkg is only used on Windows; Linux/macOS use system package managers
 if(WIN32)
