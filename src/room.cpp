@@ -1540,7 +1540,15 @@ void Room::onTextStreamOpened(const proto::TextStreamOpened& opened, RoomDelegat
   }
 
   if (reader) {
-    handler(reader, opened.participant_identity());
+    // A throwing handler must not cost the delegate its notification, nor
+    // unwind through the FFI event loop.
+    try {
+      handler(reader, opened.participant_identity());
+    } catch (const std::exception& e) {
+      LK_LOG_ERROR("Text stream handler for topic '{}' threw: {}", owned.info().topic(), e.what());
+    } catch (...) {
+      LK_LOG_ERROR("Text stream handler for topic '{}' threw: unknown exception", owned.info().topic());
+    }
   }
 
   if (delegate) {
@@ -1591,7 +1599,15 @@ void Room::onByteStreamOpened(const proto::ByteStreamOpened& opened, RoomDelegat
   }
 
   if (reader) {
-    handler(reader, opened.participant_identity());
+    // A throwing handler must not cost the delegate its notification, nor
+    // unwind through the FFI event loop.
+    try {
+      handler(reader, opened.participant_identity());
+    } catch (const std::exception& e) {
+      LK_LOG_ERROR("Byte stream handler for topic '{}' threw: {}", owned.info().topic(), e.what());
+    } catch (...) {
+      LK_LOG_ERROR("Byte stream handler for topic '{}' threw: unknown exception", owned.info().topic());
+    }
   }
 
   if (delegate) {
