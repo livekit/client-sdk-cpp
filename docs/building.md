@@ -529,8 +529,8 @@ Windows also accepts source lists, for example `build.cmd release --capture=patt
 Custom CMake configurations use `LIVEKIT_CAPTURE=all` or a source list such as
 `LIVEKIT_CAPTURE=pattern,clock`.
 
-Capture-enabled bundles install `<livekit/capture/video_source.h>` and
-`<livekit/capture/audio_source.h>`, which include the shared types.
+Capture-enabled bundles install `<livekit/capture/video_capture_source.h>` and
+`<livekit/capture/audio_capture_source.h>`, which include the shared types.
 
 Release downloads with `-capture` in their names include these features, for
 example `livekit-sdk-macos-arm64-capture-<version>.tar.gz`. Standard release

@@ -34,15 +34,15 @@ install the API in `include/livekit/capture/`:
 
 | Header | Contents |
 | --- | --- |
-| `audio_source.h` | Audio capture and its configurations |
-| `video_source.h` | Video capture and its configurations |
+| `audio_capture_source.h` | Audio capture and its configurations |
+| `video_capture_source.h` | Video capture and its configurations |
 | `capture_types.h` | Shared capture results, errors, and exit reasons |
 
 Include the headers for the media you capture:
 
 ```cpp
-#include <livekit/capture/video_source.h>
-#include <livekit/capture/audio_source.h>
+#include <livekit/capture/video_capture_source.h>
+#include <livekit/capture/audio_capture_source.h>
 ```
 
 Standard SDK bundles omit the `capture/` directory, and their other installed
@@ -66,7 +66,7 @@ continues, and the source is released when the callback arrives.
 
 ```cpp
 #include <livekit/livekit.h>
-#include <livekit/capture/video_source.h>
+#include <livekit/capture/video_capture_source.h>
 
 // The SDK is initialized, and room is connected.
 try {

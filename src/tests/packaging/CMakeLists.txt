@@ -104,8 +104,8 @@ if(EXISTS "${_sdk_include_dir}/livekit/capture_source.h")
 endif()
 if(_expected_capture)
   if(NOT EXISTS "${_sdk_include_dir}/livekit/capture/capture_source.h" OR
-     NOT EXISTS "${_sdk_include_dir}/livekit/capture/video_source.h" OR
-     NOT EXISTS "${_sdk_include_dir}/livekit/capture/audio_source.h" OR
+     NOT EXISTS "${_sdk_include_dir}/livekit/capture/video_capture_source.h" OR
+     NOT EXISTS "${_sdk_include_dir}/livekit/capture/audio_capture_source.h" OR
      NOT EXISTS "${_sdk_include_dir}/livekit/capture/capture_types.h")
     message(FATAL_ERROR "Capture SDK is missing the capture public API directory")
   endif()
@@ -117,7 +117,7 @@ endif()
 include(CheckCXXSourceCompiles)
 set(CMAKE_REQUIRED_INCLUDES "${_sdk_include_dir}")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-foreach(_header IN ITEMS capture_source video_source audio_source capture_types)
+foreach(_header IN ITEMS capture_source video_capture_source audio_capture_source capture_types)
   set(_check "_capture_${_header}_compiles")
   unset(${_check} CACHE)
   check_cxx_source_compiles("#include <livekit/capture/${_header}.h>

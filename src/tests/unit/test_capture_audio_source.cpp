@@ -15,7 +15,7 @@
  */
 
 #include <gtest/gtest.h>
-#include <livekit/capture/audio_source.h>
+#include <livekit/capture/audio_capture_source.h>
 #include <livekit/livekit.h>
 
 #include <chrono>

@@ -21,7 +21,7 @@
 ///
 /// Each case requires its corresponding capture backend in the Rust build.
 
-#include <livekit/capture/video_source.h>
+#include <livekit/capture/video_capture_source.h>
 
 #include <chrono>
 #include <condition_variable>

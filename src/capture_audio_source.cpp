@@ -21,7 +21,7 @@
 
 #include "capture.pb.h"
 #include "ffi_client.h"
-#include "livekit/capture/audio_source.h"
+#include "livekit/capture/audio_capture_source.h"
 #include "livekit/ffi_handle.h"
 
 namespace livekit {

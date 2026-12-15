@@ -18,8 +18,8 @@
 #include <livekit/local_data_track.h>
 
 #if LIVEKIT_CAPTURE_ENABLED
-#include <livekit/capture/audio_source.h>
-#include <livekit/capture/video_source.h>
+#include <livekit/capture/audio_capture_source.h>
+#include <livekit/capture/video_capture_source.h>
 #endif
 
 #include <algorithm>

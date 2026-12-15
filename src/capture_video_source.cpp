@@ -22,7 +22,7 @@
 #include "capture_source_internal.h"
 #include "ffi.pb.h"
 #include "ffi_client.h"
-#include "livekit/capture/video_source.h"
+#include "livekit/capture/video_capture_source.h"
 
 namespace livekit::capture {
 

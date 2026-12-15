@@ -17,10 +17,11 @@
 #pragma once
 
 /// @file
-/// @deprecated Include <livekit/capture/video_source.h> or
-/// <livekit/capture/audio_source.h> directly.
+/// @deprecated Include <livekit/capture/video_capture_source.h> or
+/// <livekit/capture/audio_capture_source.h> directly.
 
-#pragma message( \
-    "livekit/capture/capture_source.h is deprecated. Include livekit/capture/video_source.h or livekit/capture/audio_source.h directly.")
-#include "livekit/capture/audio_source.h"
-#include "livekit/capture/video_source.h"
+#pragma message(                                                                                         \
+    "livekit/capture/capture_source.h is deprecated. Include livekit/capture/video_capture_source.h or " \
+    "livekit/capture/audio_capture_source.h directly.")
+#include "livekit/capture/audio_capture_source.h"
+#include "livekit/capture/video_capture_source.h"
