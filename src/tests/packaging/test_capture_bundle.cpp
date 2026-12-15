@@ -47,7 +47,7 @@ bool checkSourceError(std::string_view name, std::string_view message, bool expe
 template <typename Config>
 bool checkSource(std::string_view name, const Config& config, bool expected, livekit::capture::CaptureSourceKind kind) {
   try {
-    auto future = livekit::capture::CaptureSource::create(config);
+    auto future = livekit::capture::VideoCaptureSource::create(config);
     if (future.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
       std::cerr << name << ": source creation timed out\n";
       return false;

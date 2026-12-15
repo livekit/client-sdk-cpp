@@ -60,7 +60,7 @@ void CaptureVideoTestBase::verifyPublishing() {
   config.resolution = {kCaptureWidth, kCaptureHeight};
   config.framerate_fps = kCaptureFramerateFps;
   const auto creation_started = std::chrono::steady_clock::now();
-  auto created = capture::CaptureSource::create(config).get();
+  auto created = capture::VideoCaptureSource::create(config).get();
   ASSERT_TRUE(created.ok()) << created.error().message;
   auto capture = std::move(created).value();
   RecordProperty(

@@ -616,7 +616,7 @@ void runCaptureSourceCycle(const RoomCredentials& credentials, Config config, co
   room.setDelegate(&delegate);
   connectRoom(room, credentials);
 
-  auto created = livekit::capture::CaptureSource::create(std::move(config)).get();
+  auto created = livekit::capture::VideoCaptureSource::create(std::move(config)).get();
   if (!created) {
     throw std::runtime_error("failed to create capture source: " + created.error().message);
   }

@@ -51,6 +51,8 @@ headers do not name it.
 
 ## Create and publish a source
 
+Use `VideoCaptureSource` for video and `AudioCaptureSource` for audio.
+
 Rust validates capture configurations, including zero dimensions and frame rates,
 and reports failures as `std::runtime_error` when the returned future is awaited.
 Resolution dimensions use `std::uint32_t`, matching the protobuf and Rust types.
@@ -69,7 +71,7 @@ continues, and the source is released when the callback arrives.
 
 // The SDK is initialized, and room is connected.
 try {
-  auto pending = livekit::capture::CaptureSource::create(
+  auto pending = livekit::capture::VideoCaptureSource::create(
       livekit::capture::PatternVideoSourceConfig{{1280, 720}, 30, livekit::capture::Pattern::Gradient});
   // Other application setup can run while the producer is being constructed.
   auto capture = pending.get().value();
@@ -184,7 +186,7 @@ config.pipeline = "videotestsrc ! video/x-raw,width=1280,height=720,framerate=30
 config.rate_control = livekit::capture::GstreamerRateControl{
     "lk_encoder", "target-bitrate", livekit::capture::GstreamerBitrateUnit::Bps};
 // Use the exception handling shown above for configuration and setup failures.
-auto capture = livekit::capture::CaptureSource::create(config).get().value();
+auto capture = livekit::capture::VideoCaptureSource::create(config).get().value();
 ```
 
 The optional rate-control binding forwards WebRTC bitrate targets to the named
@@ -220,7 +222,7 @@ FFI callback boundary. They never unwind through Rust callbacks.
 
 | Operation | Return type | Failure handling |
 | --- | --- | --- |
-| `create(config)` | `std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>>` | Configuration and untyped setup errors throw from `get()`. |
+| `create(config)` | `std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>>` | Configuration and untyped setup errors throw from `get()`. |
 | `start()` / `stop()` | `Result<void, CaptureError>` | Current control responses carry untyped strings, so rejection throws directly. |
 | `join()` | `std::future<Result<CaptureResult, CaptureError>>` | Structured pump errors use `error()`; binding failures throw from `get()`. |
 

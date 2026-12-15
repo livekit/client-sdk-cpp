@@ -139,8 +139,8 @@ struct ClockVideoSourceConfig {
 ///
 /// The source owns its producer (e.g. a GStreamer pipeline) and the pump
 /// that feeds an RTC video source. Publish it like any other source: create
-/// a track from @ref CaptureSource::videoSource(), merge application options
-/// through @ref CaptureSource::publishOptions(), then call @ref CaptureSource::start().
+/// a track from @ref VideoCaptureSource::videoSource(), merge application options
+/// through @ref VideoCaptureSource::publishOptions(), then call @ref VideoCaptureSource::start().
 ///
 /// Structured pump failures are returned as Result values containing @ref CaptureError.
 /// Failures without a protobuf error kind throw exceptions. Rust validates source
@@ -155,7 +155,7 @@ struct ClockVideoSourceConfig {
 ///
 /// @note Keep this object alive while the track is published. Destroying it
 /// stops a running capture.
-class LIVEKIT_API CaptureSource {
+class LIVEKIT_API VideoCaptureSource {
 public:
   /// @brief Create a capture source from a GStreamer pipeline configuration.
   ///
@@ -172,7 +172,7 @@ public:
   /// @throws std::runtime_error When awaiting the future if Rust rejects the configuration
   /// or setup, initialization, transport, protocol validation, or cancellation fails.
   /// @throws std::bad_alloc If allocation fails, including when awaiting the future.
-  [[nodiscard]] static std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>> create(
+  [[nodiscard]] static std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>> create(
       const GstreamerVideoSourceConfig& config);
 
   /// @brief Create the built-in test pattern capture source.
@@ -188,7 +188,7 @@ public:
   /// @throws std::runtime_error When awaiting the future if Rust rejects the configuration
   /// or setup, initialization, transport, protocol validation, or cancellation fails.
   /// @throws std::bad_alloc If allocation fails, including when awaiting the future.
-  [[nodiscard]] static std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>> create(
+  [[nodiscard]] static std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>> create(
       PatternVideoSourceConfig config);
 
   /// @brief Create the built-in wall clock capture source.
@@ -203,15 +203,15 @@ public:
   /// @throws std::runtime_error When awaiting the future if Rust rejects the configuration
   /// or setup, initialization, transport, protocol validation, or cancellation fails.
   /// @throws std::bad_alloc If allocation fails, including when awaiting the future.
-  [[nodiscard]] static std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>> create(
+  [[nodiscard]] static std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>> create(
       ClockVideoSourceConfig config);
 
-  ~CaptureSource();
+  ~VideoCaptureSource();
 
-  CaptureSource(const CaptureSource&) = delete;
-  CaptureSource& operator=(const CaptureSource&) = delete;
-  CaptureSource(CaptureSource&&) = delete;
-  CaptureSource& operator=(CaptureSource&&) = delete;
+  VideoCaptureSource(const VideoCaptureSource&) = delete;
+  VideoCaptureSource& operator=(const VideoCaptureSource&) = delete;
+  VideoCaptureSource(VideoCaptureSource&&) = delete;
+  VideoCaptureSource& operator=(VideoCaptureSource&&) = delete;
 
   /// @brief Kind of media this source produces.
   /// @return The source kind.
@@ -280,16 +280,19 @@ public:
 private:
   friend class livekit::FfiClient;
 
-  CaptureSource();
+  VideoCaptureSource();
 
   /// @brief Builds the wrapper from the callback payload, adopting its handles.
   /// @param owned Rust-owned source handles and metadata.
   /// @return The capture source wrapper.
   /// @throws std::runtime_error If the source metadata is invalid.
-  static std::shared_ptr<CaptureSource> fromOwned(const proto::OwnedCaptureSource& owned);
+  static std::shared_ptr<VideoCaptureSource> fromOwned(const proto::OwnedCaptureSource& owned);
 
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+/// @deprecated Use VideoCaptureSource instead.
+using CaptureSource [[deprecated("Use VideoCaptureSource instead")]] = VideoCaptureSource;
 
 } // namespace livekit::capture

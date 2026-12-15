@@ -26,7 +26,7 @@
 
 namespace livekit::capture {
 
-struct CaptureSource::Impl {
+struct VideoCaptureSource::Impl {
   FfiHandle handle;
   CaptureSourceKind kind = CaptureSourceKind::Pixel;
   int width = 0;
@@ -35,17 +35,17 @@ struct CaptureSource::Impl {
   std::shared_ptr<VideoSource> video_source;
 };
 
-CaptureSource::CaptureSource() : impl_(std::make_unique<Impl>()) {}
+VideoCaptureSource::VideoCaptureSource() : impl_(std::make_unique<Impl>()) {}
 
-CaptureSourceKind CaptureSource::kind() const noexcept { return impl_->kind; }
-int CaptureSource::width() const noexcept { return impl_->width; }
-int CaptureSource::height() const noexcept { return impl_->height; }
-std::optional<VideoCodec> CaptureSource::codec() const noexcept { return impl_->codec; }
-std::shared_ptr<VideoSource> CaptureSource::videoSource() const noexcept { return impl_->video_source; }
+CaptureSourceKind VideoCaptureSource::kind() const noexcept { return impl_->kind; }
+int VideoCaptureSource::width() const noexcept { return impl_->width; }
+int VideoCaptureSource::height() const noexcept { return impl_->height; }
+std::optional<VideoCodec> VideoCaptureSource::codec() const noexcept { return impl_->codec; }
+std::shared_ptr<VideoSource> VideoCaptureSource::videoSource() const noexcept { return impl_->video_source; }
 
 namespace {
 
-using CreationResult = Result<std::shared_ptr<CaptureSource>, CaptureError>;
+using CreationResult = Result<std::shared_ptr<VideoCaptureSource>, CaptureError>;
 
 template <typename Config>
 std::future<CreationResult> createCaptureSource(const Config& config) {
@@ -87,7 +87,7 @@ proto::Pattern toProto(Pattern pattern) {
 
 } // namespace
 
-std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>> CaptureSource::create(
+std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>> VideoCaptureSource::create(
     const GstreamerVideoSourceConfig& config) {
   return createCaptureSource(config);
 }
@@ -97,7 +97,7 @@ proto::NewCaptureSourceRequest toProto(const GstreamerVideoSourceConfig& config)
   if ((config.codec && !proto::VideoCodec_IsValid(static_cast<int>(*config.codec))) ||
       (config.rate_control && config.rate_control->unit != GstreamerBitrateUnit::Bps &&
        config.rate_control->unit != GstreamerBitrateUnit::Kbps)) {
-    throw std::invalid_argument("CaptureSource::create: invalid GStreamer codec or bitrate unit");
+    throw std::invalid_argument("VideoCaptureSource::create: invalid GStreamer codec or bitrate unit");
   }
   proto::NewCaptureSourceRequest request;
   auto* gstreamer = request.mutable_gstreamer();
@@ -118,7 +118,7 @@ proto::NewCaptureSourceRequest toProto(const GstreamerVideoSourceConfig& config)
   return request;
 }
 
-std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>> CaptureSource::create(
+std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>> VideoCaptureSource::create(
     PatternVideoSourceConfig config) {
   return createCaptureSource(config);
 }
@@ -128,13 +128,14 @@ proto::NewCaptureSourceRequest toProto(const PatternVideoSourceConfig& config) {
   auto* pattern = request.mutable_pattern();
   copyPixelConfig(*pattern, config);
   if (config.pattern != Pattern::Gradient && config.pattern != Pattern::Logo) {
-    throw std::invalid_argument("CaptureSource::create: invalid capture pattern");
+    throw std::invalid_argument("VideoCaptureSource::create: invalid capture pattern");
   }
   pattern->set_pattern(toProto(config.pattern));
   return request;
 }
 
-std::future<Result<std::shared_ptr<CaptureSource>, CaptureError>> CaptureSource::create(ClockVideoSourceConfig config) {
+std::future<Result<std::shared_ptr<VideoCaptureSource>, CaptureError>> VideoCaptureSource::create(
+    ClockVideoSourceConfig config) {
   return createCaptureSource(config);
 }
 
@@ -144,7 +145,7 @@ proto::NewCaptureSourceRequest toProto(const ClockVideoSourceConfig& config) {
   return request;
 }
 
-std::shared_ptr<CaptureSource> CaptureSource::fromOwned(const proto::OwnedCaptureSource& owned) {
+std::shared_ptr<VideoCaptureSource> VideoCaptureSource::fromOwned(const proto::OwnedCaptureSource& owned) {
   const proto::CaptureSourceInfo& info = owned.info();
   // Guard both Rust-owned handles before validation or wrapper allocations.
   FfiHandle capture_handle_owner(static_cast<uintptr_t>(owned.handle().id()));
@@ -153,10 +154,10 @@ std::shared_ptr<CaptureSource> CaptureSource::fromOwned(const proto::OwnedCaptur
       info.resolution().width() > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
       info.resolution().height() > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
       (info.kind() == proto::CAPTURE_SOURCE_ENCODED && !info.has_codec())) {
-    throw std::runtime_error("CaptureSource::create: invalid capture source info");
+    throw std::runtime_error("VideoCaptureSource::create: invalid capture source info");
   }
 
-  std::shared_ptr<CaptureSource> source(new CaptureSource());
+  std::shared_ptr<VideoCaptureSource> source(new VideoCaptureSource());
   source->impl_->handle = std::move(capture_handle_owner);
   source->impl_->kind = info.kind() == proto::CaptureSourceKind::CAPTURE_SOURCE_ENCODED ? CaptureSourceKind::Encoded
                                                                                         : CaptureSourceKind::Pixel;
@@ -171,7 +172,7 @@ std::shared_ptr<CaptureSource> CaptureSource::fromOwned(const proto::OwnedCaptur
   return source;
 }
 
-TrackPublishOptions CaptureSource::publishOptions(TrackPublishOptions options) const {
+TrackPublishOptions VideoCaptureSource::publishOptions(TrackPublishOptions options) const {
   if (impl_->kind == CaptureSourceKind::Encoded) {
     options.video_codec = impl_->codec;
     options.video_encoder = VideoEncoderBackend::PreEncoded;
@@ -180,15 +181,15 @@ TrackPublishOptions CaptureSource::publishOptions(TrackPublishOptions options) c
   return options;
 }
 
-CaptureSource::~CaptureSource() = default;
+VideoCaptureSource::~VideoCaptureSource() = default;
 
-Result<void, CaptureError> CaptureSource::start() {
+Result<void, CaptureError> VideoCaptureSource::start() {
   return FfiClient::instance().controlCapture(impl_->handle.get(), true);
 }
-Result<void, CaptureError> CaptureSource::stop() {
+Result<void, CaptureError> VideoCaptureSource::stop() {
   return FfiClient::instance().controlCapture(impl_->handle.get(), false);
 }
-std::future<Result<CaptureResult, CaptureError>> CaptureSource::join() {
+std::future<Result<CaptureResult, CaptureError>> VideoCaptureSource::join() {
   return FfiClient::instance().joinCaptureAsync(impl_->handle.get());
 }
 

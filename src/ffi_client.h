@@ -177,7 +177,7 @@ public:
   // Capture APIs
   // Optional request transport permits deterministic callback tests without
   // starting a GPU renderer or GStreamer pipeline.
-  std::future<Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError>> newCaptureSourceAsync(
+  std::future<Result<std::shared_ptr<capture::VideoCaptureSource>, capture::CaptureError>> newCaptureSourceAsync(
       proto::NewCaptureSourceRequest request,
       const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send = {});
   Result<void, capture::CaptureError> controlCapture(
