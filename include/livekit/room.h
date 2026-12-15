@@ -88,6 +88,23 @@ struct DataStreamOptions {
   std::optional<std::uint64_t> max_payload_byte_length;
 };
 
+/// @brief Bandwidth-estimator constraints for a publisher connection, in bits per second.
+///
+/// Set at least one field. Values must be in [1,000, 2,147,483,647] with
+/// min <= start <= max when the corresponding fields are set. Explicit start
+/// and max must be at least 5,000; a lower min cannot reduce WebRTC's floor.
+/// Start must be a multiple of 1,000 so the estimator and SDP use the same estimate.
+/// The Rust core validates these constraints before connecting.
+struct PublisherBitrate {
+  /// Initial estimate and first video offer's startup hint. WebRTC can reapply
+  /// this value on network route changes. Unset preserves automatic startup.
+  std::optional<std::uint64_t> start_bitrate_bps;
+  /// Estimator floor; can force sending above measured capacity.
+  std::optional<std::uint64_t> min_bitrate_bps;
+  /// Estimator cap, additionally constrained by negotiated SDP limits.
+  std::optional<std::uint64_t> max_bitrate_bps;
+};
+
 /// Top-level room connection options.
 struct RoomOptions {
   /// If true (default), automatically subscribe to all remote tracks.
@@ -151,6 +168,13 @@ struct RoomOptions {
   /// this is for internal use only.
   std::optional<std::string> other_sdks;
   /// @endcond
+
+  /// Optional bandwidth constraints applied before each new publisher's first
+  /// offer, including single-PC joins and full reconnects. Signal resumes and
+  /// renegotiations retain the existing estimate. Unset keeps SDK defaults.
+  /// These settings affect the connection, not a single track; congestion
+  /// control continues to adapt and no throughput or latency is guaranteed.
+  std::optional<PublisherBitrate> publisher_bitrate;
 };
 
 /// Represents a LiveKit room session.
