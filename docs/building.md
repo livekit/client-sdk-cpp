@@ -504,14 +504,15 @@ separately when it is no longer needed.
 Capture is disabled by default. Select sources with `-DLIVEKIT_CAPTURE=<value>`
 or `--capture[=list]` / `--no-capture`.
 
-Available sources (comma-separated; each maps to `capture-*` on `livekit-ffi`):
+Available source options:
 
-| Source | Description |
-|--------|-------------|
-| `gstreamer` | GStreamer pipelines (needs GStreamer at build and runtime) |
-| `pattern` | GPU test pattern |
-| `clock` | GPU wall clock |
-| `tone` | Real-time PCM sine tone (no GStreamer dependency) |
+| Build option | C++ source configuration | Type | Subtype |
+| ------------ | -------------------------- | ----- | ------- |
+| `gstreamer` | `GstreamerVideoSourceConfig` | Video | encoded |
+| `pattern` | `PatternVideoSourceConfig` | Video | pixel |
+| `clock` | `ClockVideoSourceConfig` | Video | pixel |
+| `gstreamer` | `GstreamerAudioSourceConfig` | Audio | PCM |
+| `tone` | `ToneAudioSourceConfig` | Audio | PCM |
 
 Special values: `none` or empty (disabled), `all` (every source).
 `LIVEKIT_CAPTURE_ENABLED` is 1 when any source is selected; installed
@@ -528,21 +529,8 @@ Windows also accepts source lists, for example `build.cmd release --capture=patt
 Custom CMake configurations use `LIVEKIT_CAPTURE=all` or a source list such as
 `LIVEKIT_CAPTURE=pattern,clock`.
 
-The build scripts set `LIVEKIT_CAPTURE`. The generated numeric
-`LIVEKIT_CAPTURE_ENABLED` macro (0 or 1) supports `#if` checks in consumers.
-It indicates whether any source was compiled in; it does not identify which
-sources are available. Check `cargo_features` in `share/livekit/build-info.json`
-for the selected backends. Creating a source omitted from the SDK build fails
-through the returned future with `std::runtime_error`.
-Capture-enabled bundles install the public API under `include/livekit/capture/`;
-standard bundles omit that directory. Use `<livekit/capture/video_source.h>`
-for video and `<livekit/capture/audio_source.h>` for PCM capture from GStreamer or tone.
-`<livekit/capture/capture_source.h>` is the umbrella that includes both
-headers and their shared types from `<livekit/capture/capture_types.h>`.
-The source-tree audio and video headers also reject use in a standard build.
-`share/livekit/build-info.json` in an installed bundle describes the same build
-features; neither value tests whether a GPU or a requested GStreamer plugin is
-available at runtime.
+Capture-enabled bundles install `<livekit/capture/video_source.h>` and
+`<livekit/capture/audio_source.h>`, which include the shared types.
 
 Release downloads with `-capture` in their names include these features, for
 example `livekit-sdk-macos-arm64-capture-<version>.tar.gz`. Standard release

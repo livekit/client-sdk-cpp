@@ -65,7 +65,7 @@ enum class Scenario {
   RoomServerDelete,
   CaptureClock,
   CapturePattern,
-  CaptureGstreamer,
+  CaptureGstreamerVideo,
   CaptureGstreamerAudio,
   CaptureTone,
 };
@@ -176,8 +176,8 @@ std::string_view scenarioName(Scenario scenario) {
       return "capture-clock";
     case Scenario::CapturePattern:
       return "capture-pattern";
-    case Scenario::CaptureGstreamer:
-      return "capture-gstreamer";
+    case Scenario::CaptureGstreamerVideo:
+      return "capture-gstreamer-video";
     case Scenario::CaptureGstreamerAudio:
       return "capture-gstreamer-audio";
     case Scenario::CaptureTone:
@@ -211,8 +211,8 @@ Scenario parseScenario(std::string_view value) {
   if (value == "capture-pattern") {
     return Scenario::CapturePattern;
   }
-  if (value == "capture-gstreamer") {
-    return Scenario::CaptureGstreamer;
+  if (value == "capture-gstreamer-video") {
+    return Scenario::CaptureGstreamerVideo;
   }
   if (value == "capture-gstreamer-audio") {
     return Scenario::CaptureGstreamerAudio;
@@ -704,7 +704,7 @@ void runCapturePatternCycle(const RoomCredentials& credentials) {
 
 // Exercises a software-only GStreamer producer and encoder, encoded-frame
 // ingest, publication, pump synchronization, and complete SDK shutdown.
-void runCaptureGstreamerCycle(const RoomCredentials& credentials) {
+void runCaptureGstreamerVideoCycle(const RoomCredentials& credentials) {
   livekit::capture::GstreamerVideoSourceConfig config;
   config.pipeline =
       "videotestsrc is-live=true ! video/x-raw,width=640,height=360,framerate=30/1 ! "
@@ -715,7 +715,7 @@ void runCaptureGstreamerCycle(const RoomCredentials& credentials) {
   config.rate_control = livekit::capture::GstreamerRateControl{"lk_encoder", "target-bitrate",
                                                                livekit::capture::GstreamerBitrateUnit::Bps};
   runCaptureSourceCycle<livekit::capture::VideoCaptureSource>(credentials, std::move(config),
-                                                              "memory-capture-gstreamer");
+                                                              "memory-capture-gstreamer-video");
 }
 
 void runCaptureGstreamerAudioCycle(const RoomCredentials& credentials) {
@@ -765,8 +765,8 @@ void runCycle(Scenario scenario, const RoomCredentials& credentials, livekit::Ro
     case Scenario::CapturePattern:
       runCapturePatternCycle(credentials);
       return;
-    case Scenario::CaptureGstreamer:
-      runCaptureGstreamerCycle(credentials);
+    case Scenario::CaptureGstreamerVideo:
+      runCaptureGstreamerVideoCycle(credentials);
       return;
     case Scenario::CaptureGstreamerAudio:
       runCaptureGstreamerAudioCycle(credentials);
@@ -777,7 +777,7 @@ void runCycle(Scenario scenario, const RoomCredentials& credentials, livekit::Ro
 #else
     case Scenario::CaptureClock:
     case Scenario::CapturePattern:
-    case Scenario::CaptureGstreamer:
+    case Scenario::CaptureGstreamerVideo:
     case Scenario::CaptureGstreamerAudio:
     case Scenario::CaptureTone:
       throw std::runtime_error("capture scenarios require a capture-enabled SDK build");
@@ -795,7 +795,7 @@ int main(int argc, char* argv[]) {
     const bool per_cycle_sdk =
         options.scenario == Scenario::AudioTrack || options.scenario == Scenario::VideoTrack ||
         options.scenario == Scenario::CaptureClock || options.scenario == Scenario::CapturePattern ||
-        options.scenario == Scenario::CaptureGstreamer || options.scenario == Scenario::CaptureGstreamerAudio ||
+        options.scenario == Scenario::CaptureGstreamerVideo || options.scenario == Scenario::CaptureGstreamerAudio ||
         options.scenario == Scenario::CaptureTone;
     std::unique_ptr<SdkLifetime> room_sdk;
     if (!per_cycle_sdk) {

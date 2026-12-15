@@ -34,12 +34,11 @@ install the API in `include/livekit/capture/`:
 
 | Header | Contents |
 | --- | --- |
-| `capture_source.h` | Umbrella header for audio and video capture |
 | `audio_source.h` | Audio capture and its configurations |
 | `video_source.h` | Video capture and its configurations |
 | `capture_types.h` | Shared capture results, errors, and exit reasons |
 
-Include the umbrella for the full API, or the audio and video headers directly:
+Include the headers for the media you capture:
 
 ```cpp
 #include <livekit/capture/video_source.h>

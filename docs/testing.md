@@ -51,41 +51,6 @@ ctest --output-on-failure
 
 __Note:__ The integration and stress tests require tokens and a running LiveKit server. See the section below for details.
 
-## Manual microphone capture (macOS)
-
-`src/tests/manual/capture_audio.cpp` is a standalone GStreamer microphone tester.
-It is built with the test binaries on macOS when the GStreamer capture backend
-is enabled, and is not run by CTest:
-
-```bash
-./build.sh release-tests --capture=all
-./build-release/bin/capture_audio --seconds 10
-```
-
-The default pipeline uses `osxaudiosrc` for the default macOS input device and
-converts to 48 kHz mono S16LE PCM. Allow microphone access for your terminal in
-**System Settings > Privacy & Security > Microphone** if prompted. GStreamer and
-the pipeline's plugins must be installed; see [Capture sources](capture-sources.md).
-Capture stops at the requested duration (1–600 seconds) or Ctrl+C and prints the frame count
-and captured-audio duration.
-
-To publish the microphone to a LiveKit room, start your server, then run:
-
-```bash
-source scripts/set-test-tokens.sh
-./build-release/bin/capture_audio --publish --seconds 30
-```
-
-`--publish` reads `LIVEKIT_URL` and `LIVEKIT_TOKEN`, falling back to
-`LIVEKIT_TOKEN_A`. Join the same room as another participant to listen.
-
-Use `--pipeline` to select a different device or test without a microphone:
-
-```bash
-./build-release/bin/capture_audio --seconds 1 --pipeline \
-  'audiotestsrc is-live=true ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! appsink name=lk_audio_appsink'
-```
-
 ## Running a local LiveKit server for tests
 
 The integration and stress suites need a running LiveKit server. The easiest
@@ -247,7 +212,7 @@ or groups of scenarios:
   (10 seconds of video at 30 fps).
 - `capture-pattern` exercises the same lifecycle with the GPU-rendered gradient
   pattern capture source.
-- `capture-gstreamer` exercises the same lifecycle through an entirely
+- `capture-gstreamer-video` exercises the same lifecycle through an entirely
   software-based GStreamer pipeline (`videotestsrc` and `vp8enc`), including
   encoded-frame ingest and WebRTC passthrough.
 - `capture-gstreamer-audio` publishes mono PCM from GStreamer's synthetic
@@ -297,7 +262,7 @@ scripts/memory-tester.sh --scenario room-client-leave
 scripts/memory-tester.sh --scenario room-server-delete
 scripts/memory-tester.sh --scenario capture-clock
 scripts/memory-tester.sh --scenario capture-pattern
-scripts/memory-tester.sh --scenario capture-gstreamer
+scripts/memory-tester.sh --scenario capture-gstreamer-video
 scripts/memory-tester.sh --scenario capture-gstreamer-audio
 scripts/memory-tester.sh --scenario capture-tone
 scripts/memory-tester.sh --scenario all

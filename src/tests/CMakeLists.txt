@@ -71,9 +71,6 @@ foreach(_source IN ITEMS clock gstreamer pattern tone)
   endif()
 endforeach()
 
-# Standalone interactive testers; these are not registered with CTest.
-add_subdirectory(manual)
-
 # ============================================================================
 # Benchmark Utilities (shared by all test types)
 # ============================================================================
