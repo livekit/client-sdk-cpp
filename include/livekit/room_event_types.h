@@ -371,7 +371,7 @@ struct TrackPublishOptions {
   /// Optional frame metadata features to enable for published video.
   std::optional<FrameMetadataFeatures> frame_metadata_features;
 
-  /// @deprecated Use frame_metadata_features instead.
+  /// @deprecated Use @ref TrackPublishOptions::frame_metadata_features "frame_metadata_features" instead.
   [[deprecated("TrackPublishOptions::packet_trailer_features is deprecated; use frame_metadata_features instead")]]
   FrameMetadataFeatures packet_trailer_features{};
 
