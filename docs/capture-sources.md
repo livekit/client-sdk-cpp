@@ -112,12 +112,12 @@ source through a normal `LocalAudioTrack`, then use the same start, stop, and
 join lifecycle as video capture:
 
 ```cpp
-livekit::capture::GstreamerAudioSourceConfig config;
-config.pipeline = "audiotestsrc ! audioconvert ! "
-                  "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
-                  "appsink name=lk_audio_appsink";
-config.sample_rate = 48000;
-config.num_channels = 1;
+const livekit::capture::AudioFormat format{48000, 1};
+const livekit::capture::GstreamerAudioSourceConfig config{
+    "audiotestsrc ! audioconvert ! "
+    "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
+    "appsink name=lk_audio_appsink",
+    format};
 
 auto capture = livekit::capture::AudioCaptureSource::create(config).get().value();
 auto track = livekit::LocalAudioTrack::createLocalAudioTrack("gstreamer", capture->audioSource());
@@ -130,7 +130,8 @@ auto result = capture->join().get().value();
 ```
 
 Set the sample rate and channel count to match the PCM you send to the appsink.
-`format()` reports those values and the samples per channel in each 10 ms frame.
+`format()` reports those two values. Each 10 ms frame contains the sample rate
+divided by 100 samples per channel.
 Unsupported PCM formats can fail at setup with `std::runtime_error` from
 `create(...).get()`. Publish with normal audio track options.
 
@@ -151,15 +152,18 @@ does not guarantee EOS or finalization of a file on a separate pipeline branch.
 
 ## Tone audio capture
 
-Build with `--capture=tone` or `--capture=all`. Set the frequency and peak
-amplitude in `ToneAudioSourceConfig` to generate a real-time sine wave without
-an input device. The output is 48 kHz mono in 10 ms frames. Frequency must be
-greater than 0 and below 24000 Hz. Peak amplitude can range from 0 (silence)
-to 1 (full scale).
+Build with `--capture=tone` or `--capture=all`. Set the frequency, sample
+rate, and channel count in `ToneAudioSourceConfig` to
+generate a real-time sine wave without an input device. The sample rate must
+be a positive multiple of 100 for 10 ms frames, and the channel count must be
+nonzero. Frequency must be greater than zero and below half the sample rate.
+Peak amplitude can range from 0 (silence, the default) to 1 (full scale).
 
 ```cpp
-auto capture = livekit::capture::AudioCaptureSource::create(
-    livekit::capture::ToneAudioSourceConfig{425.0, 0.5}).get().value();
+const livekit::capture::AudioFormat format{48000, 1};
+const livekit::capture::ToneAudioSourceConfig config{
+    /*frequency_hz=*/425.0, /*amplitude=*/0.5, format};
+auto capture = livekit::capture::AudioCaptureSource::create(config).get().value();
 auto track = livekit::LocalAudioTrack::createLocalAudioTrack("tone", capture->audioSource());
 // Publish the track with normal audio track options.
 capture->start().value();

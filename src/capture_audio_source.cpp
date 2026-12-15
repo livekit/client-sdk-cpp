@@ -35,14 +35,24 @@ struct AudioSourceAccess {
 } // namespace livekit
 
 namespace livekit::capture {
+namespace {
+
+proto::AudioFormat toProto(const AudioFormat& format) {
+  proto::AudioFormat message;
+  message.set_sample_rate(format.sample_rate);
+  message.set_num_channels(format.num_channels);
+  return message;
+}
+
+} // namespace
 
 struct AudioCaptureSource::Impl {
   FfiHandle handle;
-  AudioCaptureFormat format;
+  AudioFormat format;
   std::shared_ptr<AudioSource> audio_source;
 };
 
-AudioCaptureSource::AudioCaptureSource() : impl_(std::make_unique<Impl>()) {}
+AudioCaptureSource::AudioCaptureSource(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 AudioCaptureSource::~AudioCaptureSource() = default;
 
 std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> AudioCaptureSource::create(
@@ -50,8 +60,7 @@ std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> AudioCapt
   proto::NewAudioCaptureSourceRequest request;
   auto* gstreamer = request.mutable_gstreamer();
   gstreamer->set_pipeline(config.pipeline);
-  gstreamer->set_sample_rate(config.sample_rate);
-  gstreamer->set_num_channels(config.num_channels);
+  *gstreamer->mutable_audio_format() = toProto(config.audio_format);
   return FfiClient::instance().newAudioCaptureSourceAsync(std::move(request));
 }
 
@@ -61,28 +70,28 @@ std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> AudioCapt
   auto* tone = request.mutable_tone();
   tone->set_frequency_hz(config.frequency_hz);
   tone->set_amplitude(config.amplitude);
+  *tone->mutable_audio_format() = toProto(config.audio_format);
   return FfiClient::instance().newAudioCaptureSourceAsync(std::move(request));
 }
 
 std::shared_ptr<AudioCaptureSource> AudioCaptureSource::fromOwned(const proto::OwnedAudioCaptureSource& owned) {
   FfiHandle capture_handle(static_cast<uintptr_t>(owned.handle().id()));
   FfiHandle audio_handle(static_cast<uintptr_t>(owned.info().audio_source().handle().id()));
-  const auto& info = owned.info();
+  const auto& info = owned.info().audio_format();
+  const AudioFormat format{info.sample_rate(), info.num_channels()};
   constexpr auto kMaxInt = static_cast<std::uint32_t>(std::numeric_limits<int>::max());
-  if (!owned.IsInitialized() || info.sample_rate() == 0 || info.num_channels() == 0 ||
-      info.samples_per_channel() == 0 || info.sample_rate() > kMaxInt || info.num_channels() > kMaxInt) {
+  if (!owned.IsInitialized() || format.sample_rate == 0 || format.sample_rate % 100 != 0 || format.num_channels == 0 ||
+      format.sample_rate > kMaxInt || format.num_channels > kMaxInt) {
     throw std::runtime_error("AudioCaptureSource::create: invalid audio capture source info");
   }
 
-  std::shared_ptr<AudioCaptureSource> source(new AudioCaptureSource());
-  source->impl_->handle = std::move(capture_handle);
-  source->impl_->format = {info.sample_rate(), info.num_channels(), info.samples_per_channel()};
-  source->impl_->audio_source = AudioSourceAccess::adopt(std::move(audio_handle), static_cast<int>(info.sample_rate()),
-                                                         static_cast<int>(info.num_channels()));
-  return source;
+  auto audio_source = AudioSourceAccess::adopt(std::move(audio_handle), static_cast<int>(format.sample_rate),
+                                               static_cast<int>(format.num_channels));
+  return std::shared_ptr<AudioCaptureSource>(
+      new AudioCaptureSource(std::make_unique<Impl>(Impl{std::move(capture_handle), format, std::move(audio_source)})));
 }
 
-AudioCaptureFormat AudioCaptureSource::format() const noexcept { return impl_->format; }
+AudioFormat AudioCaptureSource::format() const noexcept { return impl_->format; }
 
 std::shared_ptr<AudioSource> AudioCaptureSource::audioSource() const noexcept { return impl_->audio_source; }
 

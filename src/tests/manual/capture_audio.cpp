@@ -102,10 +102,7 @@ void publish(livekit::Room& room, const std::shared_ptr<livekit::LocalAudioTrack
 }
 
 int capture(const Options& options) {
-  livekit::capture::GstreamerAudioSourceConfig config;
-  config.pipeline = options.pipeline;
-  config.sample_rate = 48000;
-  config.num_channels = 1;
+  const livekit::capture::GstreamerAudioSourceConfig config{options.pipeline, {48000, 1}};
   std::cout << "Opening audio pipeline...\n";
   auto pending = livekit::capture::AudioCaptureSource::create(config);
   if (pending.wait_for(10s) != std::future_status::ready) {
@@ -123,7 +120,7 @@ int capture(const Options& options) {
   }
   const auto format = source->format();
   std::cout << "Capturing " << format.sample_rate << " Hz, " << format.num_channels << " channel(s), "
-            << format.samples_per_channel << " samples/frame for up to " << options.seconds
+            << format.sample_rate / 100 << " samples/channel per 10 ms frame for up to " << options.seconds
             << " seconds. Press Ctrl+C to stop.\n";
   source->start().value();
   auto finished = source->join();

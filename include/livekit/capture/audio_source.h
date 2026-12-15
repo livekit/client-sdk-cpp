@@ -45,15 +45,12 @@ class OwnedAudioCaptureSource;
 namespace livekit::capture {
 
 /// @brief Fixed PCM format produced in 10 ms frames by an audio capture source.
-struct AudioCaptureFormat {
-  /// @brief Sample rate in Hz.
+struct AudioFormat {
+  /// @brief Sample rate in Hz. Must be a positive multiple of 100.
   std::uint32_t sample_rate = 0;
 
-  /// @brief Number of interleaved channels.
+  /// @brief Number of interleaved channels. Must be nonzero.
   std::uint32_t num_channels = 0;
-
-  /// @brief Number of samples per channel in each captured frame.
-  std::uint32_t samples_per_channel = 0;
 };
 
 /// @brief Configuration for PCM S16LE audio ingest in 10 ms frames from GStreamer.
@@ -65,20 +62,20 @@ struct GstreamerAudioSourceConfig {
   /// that prefer recent audio, set `drop=true` on the appsink to discard old buffers.
   std::string pipeline;
 
-  /// @brief Output sample rate in Hz.
-  std::uint32_t sample_rate = 0;
-
-  /// @brief Number of interleaved output channels.
-  std::uint32_t num_channels = 0;
+  /// @brief Required PCM output format.
+  AudioFormat audio_format;
 };
 
-/// @brief Configuration for a real-time sine tone with 48 kHz mono PCM output.
+/// @brief Configuration for a real-time sine tone with a fixed PCM output format.
 struct ToneAudioSourceConfig {
-  /// @brief Frequency in Hz, strictly between 0 and 24000.
+  /// @brief Required frequency in Hz, strictly between zero and half the sample rate.
   double frequency_hz = 0;
 
-  /// @brief Peak amplitude from 0 (silence) to 1 (full scale).
-  double amplitude = 0;
+  /// @brief Peak amplitude from 0 (silence, the default) to 1 (full scale).
+  double amplitude = 0.0;
+
+  /// @brief Required PCM output format.
+  AudioFormat audio_format;
 };
 
 /// @brief Audio capture source backed by a Rust capture pump.
@@ -109,7 +106,7 @@ public:
   /// Destroying the future does not wait for creation; an abandoned result
   /// is released when creation completes.
   ///
-  /// @param config Frequency and amplitude of the tone.
+  /// @param config Frequency, amplitude, and fixed PCM output format of the tone.
   /// @return Future containing the created source on success.
   /// @throws std::runtime_error When awaiting the future if setup, transport,
   /// protocol validation, or SDK shutdown fails.
@@ -126,7 +123,7 @@ public:
 
   /// @brief Configured fixed PCM format.
   /// @return Audio format reported by Rust.
-  AudioCaptureFormat format() const noexcept;
+  AudioFormat format() const noexcept;
 
   /// @brief RTC audio source fed by the capture pump.
   ///
@@ -169,10 +166,10 @@ public:
 private:
   friend class livekit::FfiClient;
 
-  AudioCaptureSource();
+  struct Impl;
+  explicit AudioCaptureSource(std::unique_ptr<Impl> impl);
   static std::shared_ptr<AudioCaptureSource> fromOwned(const proto::OwnedAudioCaptureSource& owned);
 
-  struct Impl;
   std::unique_ptr<Impl> impl_;
 };
 

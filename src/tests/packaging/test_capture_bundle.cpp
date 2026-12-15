@@ -71,15 +71,15 @@ bool checkSource(std::string_view name, const Config& config, bool expected, liv
 
 bool checkToneSource() {
   try {
-    auto pending = livekit::capture::AudioCaptureSource::create(livekit::capture::ToneAudioSourceConfig{440.0, 0.25});
+    auto pending =
+        livekit::capture::AudioCaptureSource::create(livekit::capture::ToneAudioSourceConfig{440.0, 0.25, {48000, 1}});
     if (pending.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
       std::cerr << "tone: source creation timed out\n";
       return false;
     }
     const auto created = pending.get();
     if (!LIVEKIT_EXPECT_TONE || !created || !created.value()->audioSource() ||
-        created.value()->format().sample_rate != 48000 || created.value()->format().num_channels != 1 ||
-        created.value()->format().samples_per_channel != 480) {
+        created.value()->format().sample_rate != 48000 || created.value()->format().num_channels != 1) {
       std::cerr << "tone: unexpected source availability or PCM format\n";
       return false;
     }
@@ -95,13 +95,11 @@ bool checkToneSource() {
 
 bool checkGstreamerAudioSource() {
   try {
-    livekit::capture::GstreamerAudioSourceConfig config;
-    config.sample_rate = 48000;
-    config.num_channels = 1;
-    config.pipeline =
+    const livekit::capture::GstreamerAudioSourceConfig config{
         "audiotestsrc samplesperbuffer=480 num-buffers=2 ! "
         "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
-        "appsink name=lk_audio_appsink";
+        "appsink name=lk_audio_appsink",
+        {48000, 1}};
     auto pending = livekit::capture::AudioCaptureSource::create(config);
     if (pending.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
       std::cerr << "gstreamer audio: source creation timed out\n";
@@ -109,7 +107,7 @@ bool checkGstreamerAudioSource() {
     }
     const auto created = pending.get();
     if (!LIVEKIT_EXPECT_GSTREAMER || !created || !created.value()->audioSource() ||
-        created.value()->format().samples_per_channel != 480 || !created.value()->start()) {
+        created.value()->format().sample_rate != 48000 || !created.value()->start()) {
       std::cerr << "gstreamer audio: unexpected source availability or PCM format\n";
       return false;
     }

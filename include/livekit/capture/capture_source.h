@@ -16,6 +16,11 @@
 
 #pragma once
 
-// Compatibility umbrella for video and audio capture.
+/// @file
+/// @deprecated Include <livekit/capture/video_source.h> or
+/// <livekit/capture/audio_source.h> directly.
+
+#pragma message( \
+    "livekit/capture/capture_source.h is deprecated. Include livekit/capture/video_source.h or livekit/capture/audio_source.h directly.")
 #include "livekit/capture/audio_source.h"
 #include "livekit/capture/video_source.h"
