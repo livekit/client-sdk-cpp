@@ -29,6 +29,7 @@
 
 #include "livekit/audio_source.h"
 #include "livekit/capture/capture_types.h"
+#include "livekit/ffi_handle.h"
 #include "livekit/result.h"
 #include "livekit/visibility.h"
 
@@ -166,11 +167,12 @@ public:
 private:
   friend class livekit::FfiClient;
 
-  struct Impl;
-  explicit AudioCaptureSource(std::unique_ptr<Impl> impl);
+  AudioCaptureSource(FfiHandle handle, AudioFormat format, std::shared_ptr<AudioSource> audio_source) noexcept;
   static std::shared_ptr<AudioCaptureSource> fromOwned(const proto::OwnedAudioCaptureSource& owned);
 
-  std::unique_ptr<Impl> impl_;
+  FfiHandle handle_;
+  AudioFormat format_;
+  std::shared_ptr<AudioSource> audio_source_;
 };
 
 } // namespace livekit::capture

@@ -46,13 +46,9 @@ proto::AudioFormat toProto(const AudioFormat& format) {
 
 } // namespace
 
-struct AudioCaptureSource::Impl {
-  FfiHandle handle;
-  AudioFormat format;
-  std::shared_ptr<AudioSource> audio_source;
-};
-
-AudioCaptureSource::AudioCaptureSource(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+AudioCaptureSource::AudioCaptureSource(FfiHandle handle, AudioFormat format,
+                                       std::shared_ptr<AudioSource> audio_source) noexcept
+    : handle_(std::move(handle)), format_(format), audio_source_(std::move(audio_source)) {}
 AudioCaptureSource::~AudioCaptureSource() = default;
 
 std::future<Result<std::shared_ptr<AudioCaptureSource>, CaptureError>> AudioCaptureSource::create(
@@ -88,23 +84,23 @@ std::shared_ptr<AudioCaptureSource> AudioCaptureSource::fromOwned(const proto::O
   auto audio_source = AudioSourceAccess::adopt(std::move(audio_handle), static_cast<int>(format.sample_rate),
                                                static_cast<int>(format.num_channels));
   return std::shared_ptr<AudioCaptureSource>(
-      new AudioCaptureSource(std::make_unique<Impl>(Impl{std::move(capture_handle), format, std::move(audio_source)})));
+      new AudioCaptureSource(std::move(capture_handle), format, std::move(audio_source)));
 }
 
-AudioFormat AudioCaptureSource::format() const noexcept { return impl_->format; }
+AudioFormat AudioCaptureSource::format() const noexcept { return format_; }
 
-std::shared_ptr<AudioSource> AudioCaptureSource::audioSource() const noexcept { return impl_->audio_source; }
+std::shared_ptr<AudioSource> AudioCaptureSource::audioSource() const noexcept { return audio_source_; }
 
 Result<void, CaptureError> AudioCaptureSource::start() {
-  return FfiClient::instance().controlCapture(impl_->handle.get(), true);
+  return FfiClient::instance().controlCapture(handle_.get(), true);
 }
 
 Result<void, CaptureError> AudioCaptureSource::stop() {
-  return FfiClient::instance().controlCapture(impl_->handle.get(), false);
+  return FfiClient::instance().controlCapture(handle_.get(), false);
 }
 
 std::future<Result<CaptureResult, CaptureError>> AudioCaptureSource::join() {
-  return FfiClient::instance().joinCaptureAsync(impl_->handle.get());
+  return FfiClient::instance().joinCaptureAsync(handle_.get());
 }
 
 } // namespace livekit::capture

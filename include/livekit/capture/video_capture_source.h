@@ -30,6 +30,7 @@
 #include <string>
 
 #include "livekit/capture/capture_types.h"
+#include "livekit/ffi_handle.h"
 #include "livekit/result.h"
 #include "livekit/room_event_types.h"
 #include "livekit/video_source.h"
@@ -288,8 +289,12 @@ private:
   /// @throws std::runtime_error If the source metadata is invalid.
   static std::shared_ptr<VideoCaptureSource> fromOwned(const proto::OwnedCaptureSource& owned);
 
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
+  FfiHandle handle_;
+  CaptureSourceKind kind_ = CaptureSourceKind::Pixel;
+  int width_ = 0;
+  int height_ = 0;
+  std::optional<VideoCodec> codec_;
+  std::shared_ptr<VideoSource> video_source_;
 };
 
 /// @deprecated Use VideoCaptureSource instead.
