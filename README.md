@@ -275,15 +275,13 @@ in [docs/tools.md](docs/tools.md).
 
 ## Deprecation
 
-The following features are deprecated and will be removed in the next major release.
-
-- `PacketTrailerFeatures` is deprecated. Use `FrameMetadataFeatures` via
-  `TrackPublishOptions::frame_metadata_features` instead.
+See the [C++ SDK API reference](https://docs.livekit.io/reference/client-sdk-cpp/deprecated.html)
+for current list of deprecated features and available alternatives.
 
 ### `v1.0.0`
 
 >NOTE: With the official 1.0.0 release we have introduced breaking changes to previous unofficial versions in order
-to align with other LiveKit client SDKs. See the `v1.0.0` release notes for the full list of changes.
+to align with other LiveKit client SDKs. See the [`v1.0.0` release notes](https://github.com/livekit/client-sdk-cpp/releases?page=3#release-v1.0.0) for the full list of changes.
 
 ## Contributing
 PRs welcome. Issues: <https://github.com/livekit/client-sdk-cpp/issues>.
