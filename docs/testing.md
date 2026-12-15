@@ -250,6 +250,11 @@ or groups of scenarios:
 - `capture-gstreamer` exercises the same lifecycle through an entirely
   software-based GStreamer pipeline (`videotestsrc` and `vp8enc`), including
   encoded-frame ingest and WebRTC passthrough.
+- `capture-gstreamer-audio` publishes mono PCM from GStreamer's synthetic
+  `audiotestsrc` through the audio pump. Each cycle must produce at least
+  three 10 ms audio frames.
+- `capture-tone` exercises the same audio lifecycle using the built-in tone
+  source.
 
 Each scenario reports process RSS and thread count at cycle 0, after warmup
 cycle 20, and after final cycle 100. Checkpoint sampling waits for the thread
@@ -283,7 +288,7 @@ scripts/memory-tester.sh --scenario video-track \
   --advisory-max-rss-growth-mib 8 --advisory-max-thread-growth 0
 ```
 
-Use `--scenario all` to run all nine scenarios, each in a fresh tester process:
+Use `--scenario all` to run every scenario in a fresh tester process:
 
 ```bash
 scripts/memory-tester.sh --scenario data-track
@@ -293,6 +298,8 @@ scripts/memory-tester.sh --scenario room-server-delete
 scripts/memory-tester.sh --scenario capture-clock
 scripts/memory-tester.sh --scenario capture-pattern
 scripts/memory-tester.sh --scenario capture-gstreamer
+scripts/memory-tester.sh --scenario capture-gstreamer-audio
+scripts/memory-tester.sh --scenario capture-tone
 scripts/memory-tester.sh --scenario all
 ```
 
