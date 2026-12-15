@@ -276,7 +276,8 @@ in [docs/tools.md](docs/tools.md).
 ## Deprecation
 
 See the [C++ SDK API reference](https://docs.livekit.io/reference/client-sdk-cpp/deprecated.html)
-for current list of deprecated features and available alternatives.
+for current list of deprecated features and available alternatives. Deprecated features will be 
+removed in the next major release.
 
 ### `v1.0.0`
 
