@@ -1,0 +1,4 @@
+[packages.livekit-cpp]
+path = "."
+versioning.files = [{ path = "VERSION", regex = '^(?<version>\S+)\r?\n?$' }]
+release.draft = true
