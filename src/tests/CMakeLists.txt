@@ -54,6 +54,16 @@ endif()
 enable_testing()
 include(GoogleTest)
 
+# Shared headers for the in-tree test binaries.
+add_library(livekit_test_common INTERFACE)
+target_include_directories(livekit_test_common INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/common"
+)
+target_link_libraries(livekit_test_common INTERFACE
+  # TcpFaultProxy uses Winsock on Windows.
+  $<$<PLATFORM_ID:Windows>:ws2_32>
+)
+
 # ============================================================================
 # Benchmark Utilities (shared by all test types)
 # ============================================================================
@@ -94,6 +104,7 @@ if(UNIT_TEST_SOURCES)
   target_link_libraries(livekit_unit_tests
     PRIVATE
       livekit
+      livekit_test_common
       spdlog::spdlog
       ${LIVEKIT_PROTOBUF_TARGET}
       GTest::gtest_main
@@ -179,6 +190,7 @@ endif()
 if(INTEGRATION_TEST_SOURCES)
   add_executable(livekit_integration_tests
     ${INTEGRATION_TEST_SOURCES}
+    common/data_stream_test_utils.cpp
     ${BENCHMARK_UTILS_SOURCES}
   )
 
@@ -193,6 +205,7 @@ if(INTEGRATION_TEST_SOURCES)
   target_link_libraries(livekit_integration_tests
     PRIVATE
       livekit
+      livekit_test_common
       spdlog::spdlog
       ${LIVEKIT_PROTOBUF_TARGET}
       GTest::gtest_main
@@ -278,6 +291,7 @@ if(STRESS_TEST_SOURCES)
   target_link_libraries(livekit_stress_tests
     PRIVATE
       livekit
+      livekit_test_common
       GTest::gtest_main
   )
 
