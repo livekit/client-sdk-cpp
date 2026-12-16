@@ -386,7 +386,7 @@ jobs:
            inputs.run_stress_tests ||
            (matrix.name == 'ubuntu-24.04-x64' && inputs.build_type == 'release'))
         id: livekit_server
-        uses: livekit/dev-server-action@5d4d5337a875e2d1afd37bed03c601d159dab002 # v1.1.1
+        uses: livekit/dev-server-action@4db7c8a7a98cc5d600f65652bf1a45bbeb6440b2 # v1.1.2
         with:
           github-token: ${{ github.token }}
           version: v1.13.3
@@ -664,7 +664,7 @@ jobs:
       - name: Start livekit-server
         if: inputs.integration_repeat > 0
         id: livekit_server
-        uses: livekit/dev-server-action@5d4d5337a875e2d1afd37bed03c601d159dab002 # v1.1.1
+        uses: livekit/dev-server-action@4db7c8a7a98cc5d600f65652bf1a45bbeb6440b2 # v1.1.2
         with:
           github-token: ${{ github.token }}
           version: v1.13.3
