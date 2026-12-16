@@ -17,6 +17,7 @@
 #include "livekit/data_stream.h"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -151,12 +152,17 @@ public:
   template <typename Info>
   bool next(Chunk& out, Info& info, std::string_view reader_name) {
     std::unique_lock<std::mutex> lock(mutex_);
-    if (!closed_ && !ended_ && queue_.empty() && !warned_ffi_thread_ && isOnFfiCallbackThread()) {
-      warned_ffi_thread_ = true;
-      LK_LOG_WARN(
-          "{}::readNext called on the SDK event thread; this blocks event delivery and can deadlock. "
-          "Read from a separate thread instead.",
-          reader_name);
+    if (!closed_ && !ended_ && queue_.empty() && isOnFfiCallbackThread()) {
+      // Warn once per reader type rather than once per reader: this is a
+      // programming error in the caller, and there is one reader per incoming
+      // stream, so a per-reader flag would repeat the same advice forever.
+      static std::once_flag warned;
+      std::call_once(warned, [reader_name] {
+        LK_LOG_WARN(
+            "{}::readNext called on the SDK event thread; this blocks event delivery and can deadlock. "
+            "Read from a separate thread instead.",
+            reader_name);
+      });
     }
     cv_.wait(lock, [this] { return closed_ || ended_ || !queue_.empty(); });
 
@@ -191,7 +197,6 @@ private:
   bool ended_ = false;
   bool closed_ = false;
   bool attributes_merged_ = false;
-  bool warned_ffi_thread_ = false;
 };
 
 } // namespace
@@ -203,14 +208,21 @@ TextStreamReader::TextStreamReader(TextStreamInfo info) : info_(std::move(info))
 
 TextStreamReader::~TextStreamReader() = default;
 
-void TextStreamReader::onChunkReceived(std::string text) { impl_->push(std::move(text)); }
+void TextStreamReader::onChunkReceived(std::string text) {
+  assert(impl_ && "TextStreamReader used after its state was released");
+  impl_->push(std::move(text));
+}
 
 void TextStreamReader::onStreamEnded(const std::map<std::string, std::string>& attributes,
                                      std::optional<std::string> error) {
+  assert(impl_ && "TextStreamReader used after its state was released");
   impl_->end(attributes, std::move(error));
 }
 
-bool TextStreamReader::readNext(std::string& out) { return impl_->next(out, info_, "TextStreamReader"); }
+bool TextStreamReader::readNext(std::string& out) {
+  assert(impl_ && "TextStreamReader used after its state was released");
+  return impl_->next(out, info_, "TextStreamReader");
+}
 
 std::string TextStreamReader::readAll() {
   std::string result;
@@ -221,20 +233,30 @@ std::string TextStreamReader::readAll() {
   return result;
 }
 
-void TextStreamReader::close() { impl_->close(); }
+void TextStreamReader::close() {
+  assert(impl_ && "TextStreamReader used after its state was released");
+  impl_->close();
+}
 
 ByteStreamReader::ByteStreamReader(ByteStreamInfo info) : info_(std::move(info)), impl_(std::make_unique<Impl>()) {}
 
 ByteStreamReader::~ByteStreamReader() = default;
 
-void ByteStreamReader::onChunkReceived(std::vector<std::uint8_t> bytes) { impl_->push(std::move(bytes)); }
+void ByteStreamReader::onChunkReceived(std::vector<std::uint8_t> bytes) {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  impl_->push(std::move(bytes));
+}
 
 void ByteStreamReader::onStreamEnded(const std::map<std::string, std::string>& attributes,
                                      std::optional<std::string> error) {
+  assert(impl_ && "ByteStreamReader used after its state was released");
   impl_->end(attributes, std::move(error));
 }
 
-bool ByteStreamReader::readNext(std::vector<std::uint8_t>& out) { return impl_->next(out, info_, "ByteStreamReader"); }
+bool ByteStreamReader::readNext(std::vector<std::uint8_t>& out) {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  return impl_->next(out, info_, "ByteStreamReader");
+}
 
 std::vector<std::uint8_t> ByteStreamReader::readAll() {
   std::vector<std::uint8_t> result;
@@ -245,7 +267,10 @@ std::vector<std::uint8_t> ByteStreamReader::readAll() {
   return result;
 }
 
-void ByteStreamReader::close() { impl_->close(); }
+void ByteStreamReader::close() {
+  assert(impl_ && "ByteStreamReader used after its state was released");
+  impl_->close();
+}
 
 // =====================================================================
 // Writer implementation (uses your future-based FfiClient)
