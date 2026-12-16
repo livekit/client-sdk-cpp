@@ -45,8 +45,10 @@ enum class FecProtectionLevel {
 
 /// @brief Proactive FlexFEC protection for a video track.
 ///
-/// Used by @ref TrackPublishOptions::fec for a published track and by
-/// @ref RemoteTrackPublication::setFecProtection for a subscribed track.
+/// Used by @ref TrackPublishOptions::fec and
+/// @ref LocalTrackPublication::setFecProtection for a published track, and by
+/// @ref RemoteTrackPublication::setFecProtection for a subscribed track. Takes
+/// effect only when @ref RoomOptions::flex_fec is enabled, the default.
 struct FecProtection {
   /// How protection is controlled. Defaults to @ref FecProtectionMode::Disabled.
   FecProtectionMode mode = FecProtectionMode::Disabled;

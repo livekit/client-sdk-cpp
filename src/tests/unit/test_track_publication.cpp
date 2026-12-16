@@ -165,4 +165,20 @@ TEST(RemoteTrackPublicationControlsTest, FecProtectionDoesNotRequireSubscription
                std::runtime_error);
 }
 
+TEST(LocalTrackPublicationFecTest, RejectsFecProtectionForAudioPublication) {
+  LocalTrackPublication publication(makeOwnedPub(proto::TrackKind::KIND_AUDIO));
+
+  EXPECT_FALSE(publication.setFecProtection(FecProtection{FecProtectionMode::Fixed, FecProtectionLevel::High}));
+}
+
+TEST(LocalTrackPublicationFecTest, VideoPublicationRequiresFfiHandle) {
+  // A video publication reaches the FFI handle check, which throws for the
+  // zero test handle.
+  LocalTrackPublication publication(makeOwnedPub(proto::TrackKind::KIND_VIDEO));
+
+  EXPECT_THROW(
+      publication.setFecProtection(FecProtection{FecProtectionMode::Disabled, FecProtectionLevel::Unspecified}),
+      std::runtime_error);
+}
+
 } // namespace livekit::test

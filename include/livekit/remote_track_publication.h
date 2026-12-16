@@ -98,14 +98,16 @@ public:
 
   /// @brief Requests FlexFEC repair packets from the server for this video track.
   ///
-  /// Use @ref FecProtectionMode::Fixed or @ref FecProtectionMode::Minimum with
-  /// a level (@ref FecProtectionLevel::Low, @ref FecProtectionLevel::Medium or
-  /// @ref FecProtectionLevel::High, about 15/25/35% overhead),
-  /// @ref FecProtectionMode::Adaptive to follow packet loss, or
-  /// @ref FecProtectionMode::Disabled to stop. The setting changes without
-  /// renegotiation and is kept across resubscriptions, so it may be called
-  /// before the track is subscribed. It only takes effect when downstream
-  /// FlexFEC is enabled on the server.
+  /// With @ref RoomOptions::flex_fec enabled, the default, every subscribed
+  /// video track requests adaptive repairs until this changes it; when
+  /// disabled, the request is ignored. Use @ref FecProtectionMode::Fixed or
+  /// @ref FecProtectionMode::Minimum with a level (@ref FecProtectionLevel::Low,
+  /// @ref FecProtectionLevel::Medium or @ref FecProtectionLevel::High, about
+  /// 15/25/35% overhead), @ref FecProtectionMode::Adaptive to follow packet
+  /// loss, or @ref FecProtectionMode::Disabled to stop. The setting changes
+  /// without renegotiation and is kept across resubscriptions and full
+  /// reconnects, so it may be called before the track is subscribed. It only
+  /// takes effect when downstream FlexFEC is enabled on the server.
   ///
   /// @param protection Requested FEC protection.
   /// @return True if the request was sent; false if the publication is not a
