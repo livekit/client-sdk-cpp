@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "livekit/fec_protection.h"
 #include "livekit/track_publication.h"
 #include "livekit/visibility.h"
 
@@ -32,6 +33,21 @@ public:
   /// Note, this LocalTrackPublication is constructed internally only;
   /// safe to accept proto::OwnedTrackPublication.
   explicit LocalTrackPublication(const proto::OwnedTrackPublication& owned);
+
+  /// @brief Changes the FlexFEC protection this published video track sends.
+  ///
+  /// Published video tracks without simulcast send adaptive protection by
+  /// default, see @ref TrackPublishOptions::fec. The setting changes without
+  /// renegotiation and is kept when the track is republished after a full
+  /// reconnect. It has no effect on simulcast tracks, or when
+  /// @ref RoomOptions::flex_fec is false.
+  ///
+  /// @param protection FEC protection to send.
+  /// @return True if the protection was applied; false if the publication is
+  /// not a video track.
+  /// @throws std::runtime_error if the publication has an invalid FFI handle,
+  /// the FFI request fails, or the sender rejects the new protection.
+  bool setFecProtection(const FecProtection& protection);
 
 private:
   friend class Room;

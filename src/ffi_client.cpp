@@ -531,10 +531,10 @@ std::future<proto::ConnectCallback> FfiClient::connectAsync(const std::string& u
 
   LK_LOG_DEBUG(
       "[FfiClient] connectAsync: auto_subscribe={}, adaptive_stream={}, dynacast={}, "
-      "single_peer_connection={}, join_retries={}, connect_timeout_ms={}, other_sdks={}",
+      "single_peer_connection={}, join_retries={}, connect_timeout_ms={}, flex_fec={}, other_sdks={}",
       options.auto_subscribe, optional_to_string(options.adaptive_stream), options.dynacast,
       options.single_peer_connection, optional_to_string(options.join_retries),
-      optional_to_string(options.connect_timeout), optional_to_string(options.other_sdks));
+      optional_to_string(options.connect_timeout), options.flex_fec, optional_to_string(options.other_sdks));
 
   try {
     const proto::FfiResponse resp = sendRequest(req);

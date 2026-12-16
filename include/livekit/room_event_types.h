@@ -385,10 +385,11 @@ struct TrackPublishOptions {
   std::optional<VideoEncoderBackend> video_encoder;
 
   /// Optional proactive FlexFEC protection sent with a published video track.
-  /// If not set, FEC is disabled.
+  /// If not set, protection is adaptive. Change it after publishing with
+  /// @ref LocalTrackPublication::setFecProtection.
   ///
   /// @note Publisher FEC only applies when @ref TrackPublishOptions::simulcast is set to false;
-  /// simulcast tracks do not send FlexFEC, and the SDK logs a warning instead.
+  /// simulcast tracks do not send FlexFEC. It is ignored when @ref RoomOptions::flex_fec is false.
   std::optional<FecProtection> fec;
 };
 

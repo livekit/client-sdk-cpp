@@ -221,6 +221,14 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionRequestsAreAccepted) {
       publication->setFecProtection(FecProtection{FecProtectionMode::Adaptive, FecProtectionLevel::Unspecified}));
   EXPECT_TRUE(publication->setFecProtection(FecProtection{}));
 
+  // The publisher can switch the protection it sends without renegotiation.
+  auto local_publication = track->publication();
+  ASSERT_NE(local_publication, nullptr);
+  EXPECT_TRUE(local_publication->setFecProtection(FecProtection{FecProtectionMode::Fixed, FecProtectionLevel::High}));
+  EXPECT_TRUE(
+      local_publication->setFecProtection(FecProtection{FecProtectionMode::Adaptive, FecProtectionLevel::Unspecified}));
+  EXPECT_TRUE(local_publication->setFecProtection(FecProtection{}));
+
   // The protection is kept across resubscriptions, so it can be set while
   // unsubscribed.
   publication->setSubscribed(false);
@@ -272,7 +280,8 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionDeliversRepairPackets) {
   auto publication = waitForSubscribedPublication(subscriber_room, publisher_identity, track_name, 10s);
   ASSERT_NE(publication, nullptr) << "Timed out waiting for remote video subscription";
 
-  // 1. Subscribed without a request: no repair packets.
+  // 1. Subscribed with the room default, adaptive protection: no repair packets
+  // at localhost RTTs.
   std::this_thread::sleep_for(kWarmup);
   const InboundVideoCounters unrequested = readInboundVideoCounters(publication->track());
 
@@ -314,7 +323,7 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionDeliversRepairPackets) {
               << " fec_packets_received=" << c.fec_packets_received
               << " fec_packets_discarded=" << c.fec_packets_discarded << std::endl;
   };
-  print("1 subscribed, no request", unrequested);
+  print("1 subscribed, room default (adaptive)", unrequested);
   print("2 fixed/high requested", is_protected);
   print("3 disabled (window start)", disabled_start);
   print("3 disabled (window end)", disabled_end);
@@ -327,6 +336,60 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionDeliversRepairPackets) {
   EXPECT_EQ(disabled_end.fec_packets_received, disabled_start.fec_packets_received);
   EXPECT_GT(resubscribed.frames_decoded, 0u);
   EXPECT_GT(resubscribed.fec_packets_received, 0u);
+}
+
+// With RoomOptions::flex_fec disabled, FlexFEC is not negotiated, so per-track
+// requests are accepted but no repair packets arrive.
+TEST_F(RemoteTrackPublicationServerTest, FlexFecDisabledInRoomOptionsSendsNoRepairPackets) {
+  failIfNotConfigured();
+  if (!flexFecServerConfigured()) {
+    GTEST_SKIP() << "LIVEKIT_TEST_FLEXFEC=1 not set; requires a server with rtc.flexfec enabled";
+  }
+
+  constexpr auto kProtectedWindow = 8s;
+  const FecProtection fixed_high{FecProtectionMode::Fixed, FecProtectionLevel::High};
+
+  Room publisher_room;
+  Room subscriber_room;
+  RoomOptions options;
+  options.flex_fec = false;
+
+  ASSERT_TRUE(subscriber_room.connect(config_.url, config_.token_b, options));
+  ASSERT_TRUE(publisher_room.connect(config_.url, config_.token_a, options));
+
+  const std::string publisher_identity = lockLocalParticipant(publisher_room)->identity();
+  ASSERT_TRUE(waitForParticipant(&subscriber_room, publisher_identity, 10s));
+
+  const std::string track_name = "remote-fec-room-disabled";
+  auto source = std::make_shared<VideoSource>(kDefaultVideoWidth, kDefaultVideoHeight);
+  auto track = LocalVideoTrack::createLocalVideoTrack(track_name, source);
+  TrackPublishOptions publish_options;
+  publish_options.source = TrackSource::SOURCE_CAMERA;
+  publish_options.video_codec = VideoCodec::VP8;
+  publish_options.simulcast = false;
+  publish_options.fec = fixed_high;
+  ASSERT_NO_THROW(lockLocalParticipant(publisher_room)->publishTrack(track, publish_options));
+
+  std::atomic<bool> running{true};
+  std::thread video_thread([&]() { runVideoLoop(source, running, fillWebcamWrapper); });
+
+  auto publication = waitForSubscribedPublication(subscriber_room, publisher_identity, track_name, 10s);
+  ASSERT_NE(publication, nullptr) << "Timed out waiting for remote video subscription";
+
+  ASSERT_NE(track->publication(), nullptr);
+  EXPECT_TRUE(track->publication()->setFecProtection(fixed_high));
+  EXPECT_TRUE(publication->setFecProtection(fixed_high));
+  std::this_thread::sleep_for(kProtectedWindow);
+  const InboundVideoCounters counters = readInboundVideoCounters(publication->track());
+
+  running.store(false, std::memory_order_relaxed);
+  video_thread.join();
+  if (track->publication() != nullptr) {
+    lockLocalParticipant(publisher_room)->unpublishTrack(track->publication()->sid());
+  }
+
+  EXPECT_GT(counters.frames_decoded, 0u);
+  EXPECT_EQ(counters.fec_packets_received, 0u);
 }
 
 } // namespace livekit::test
