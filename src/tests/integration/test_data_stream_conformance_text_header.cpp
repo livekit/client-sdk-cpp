@@ -68,12 +68,11 @@ TEST_F(DataStreamTextHeaderTest, LocalHeaderFieldsAreSent) {
   collector.registerOn(receiverRoom(), topic);
   auto sender = lockLocalParticipant(senderRoom());
 
-  StreamTextOptions opts;
-  opts.topic = topic;
+  SendTextOptions opts;
   opts.operation_type = TextStreamOperationType::Reaction;
   opts.version = 5;
   opts.generated = true;
-  const auto info = sender->sendText("+1", opts);
+  const auto info = sender->sendText("+1", topic, opts);
   EXPECT_EQ(info.operation_type, TextStreamOperationType::Reaction);
 
   ASSERT_TRUE(collector.waitFor(1));
@@ -97,9 +96,7 @@ TEST_F(DataStreamTextHeaderTest, DefaultsAreCreateVersionZeroNotGenerated) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  StreamTextOptions opts;
-  opts.topic = topic;
-  (void)lockLocalParticipant(senderRoom())->sendText("plain", opts);
+  (void)lockLocalParticipant(senderRoom())->sendText("plain", topic);
 
   ASSERT_TRUE(collector.waitFor(1));
   const auto s = collector.only();

@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "data_stream.pb.h"
 #include "livekit/data_stream.h"
 #include "livekit/visibility.h"
@@ -33,14 +35,16 @@ LIVEKIT_INTERNAL_API proto::TextStreamInfo::OperationType toProto(TextStreamOper
 LIVEKIT_INTERNAL_API TextStreamOperationType fromProto(proto::TextStreamInfo::OperationType in);
 
 /// @brief Convert one-shot text send options to the FFI proto.
+/// @param topic Topic the stream is published to.
 /// @param in C++ options.
 /// @return The FFI options; `compress` is always set explicitly.
-LIVEKIT_INTERNAL_API proto::StreamTextOptions toProto(const StreamTextOptions& in);
+LIVEKIT_INTERNAL_API proto::StreamTextOptions toProto(const std::string& topic, const SendTextOptions& in);
 
 /// @brief Convert one-shot byte send options to the FFI proto.
+/// @param topic Topic the stream is published to.
 /// @param in C++ options.
 /// @return The FFI options; `compress` is always set explicitly.
-LIVEKIT_INTERNAL_API proto::StreamByteOptions toProto(const StreamByteOptions& in);
+LIVEKIT_INTERNAL_API proto::StreamByteOptions toProto(const std::string& topic, const SendByteOptions& in);
 
 /// @brief Convert FFI text stream metadata to the public info struct.
 /// @param in FFI info.

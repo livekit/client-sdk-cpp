@@ -68,14 +68,12 @@ enum class TextStreamOperationType {
   Reaction = 3,
 };
 
-/// @brief Options for a one-shot text send or an incremental text stream.
+/// @brief Options for a one-shot text send.
 ///
-/// Used by LocalParticipant::sendText().
-struct StreamTextOptions {
-  /// Application-defined topic. Required; receivers route streams to handlers
-  /// registered with Room::registerTextStreamHandler() by topic.
-  std::string topic;
-
+/// Used by LocalParticipant::sendText(). Every field is optional; the required
+/// topic is a parameter of the send call. Incremental text streams take their
+/// own options type, since the applicable fields differ.
+struct SendTextOptions {
   /// Arbitrary key/value attributes sent with the stream header.
   std::map<std::string, std::string> attributes;
 
@@ -95,19 +93,18 @@ struct StreamTextOptions {
   /// Operation this stream performs (new message, edit, deletion, reaction).
   TextStreamOperationType operation_type = TextStreamOperationType::Create;
 
-  /// Version of the message this stream creates or updates, if any.
+  /// Version of the message this stream creates or updates.
   ///
-  /// Leaving this unset is equivalent to sending 0: the SDK core normalizes an
-  /// absent version, so receivers see TextStreamInfo::version == 0 either way.
-  std::optional<std::int32_t> version;
+  /// 0, the default, means unversioned. The SDK core normalizes an absent
+  /// version to 0, so leaving this alone and setting it to 0 are
+  /// indistinguishable to receivers.
+  std::int32_t version = 0;
 
   /// Whether the text was generated, for example by an agent transcribing a
   /// participant's speech.
   bool generated = false;
 
   /// Compress the payload when every recipient supports compression.
-  ///
-  /// Only one-shot sends compress; incremental writers ignore this flag.
   bool compress = true;
 
   /// Identity to send as. Leave unset to send as the local participant;
@@ -115,14 +112,13 @@ struct StreamTextOptions {
   std::optional<std::string> sender_identity;
 };
 
-/// @brief Options for a one-shot byte/file send or an incremental byte stream.
+/// @brief Options for a one-shot byte or file send.
 ///
 /// Used by LocalParticipant::sendBytes() and LocalParticipant::sendFile().
-struct StreamByteOptions {
-  /// Application-defined topic. Required; receivers route streams to handlers
-  /// registered with Room::registerByteStreamHandler() by topic.
-  std::string topic;
-
+/// Every field is optional; the required topic is a parameter of the send
+/// call. Incremental byte streams take their own options type, since the
+/// applicable fields differ.
+struct SendByteOptions {
   /// Arbitrary key/value attributes sent with the stream header.
   std::map<std::string, std::string> attributes;
 
@@ -142,14 +138,8 @@ struct StreamByteOptions {
   /// infer a type from the file name).
   std::optional<std::string> mime_type;
 
-  /// Total payload size in bytes, if known. Only meaningful for incremental
-  /// writers; one-shot sends always know their size.
-  std::optional<std::uint64_t> total_length;
-
-  /// Compress the payload when every recipient supports compression.
-  ///
-  /// Only one-shot sends compress; incremental writers ignore this flag. Turn
-  /// it off for payloads that are already compressed (images, video, archives).
+  /// Compress the payload when every recipient supports compression. Turn it
+  /// off for payloads that are already compressed (images, video, archives).
   bool compress = true;
 
   /// Identity to send as. Leave unset to send as the local participant;
@@ -171,7 +161,8 @@ struct BaseStreamInfo {
   /// Timestamp in milliseconds when the stream was created.
   std::int64_t timestamp = 0;
 
-  /// Total size of the stream in bytes, if known.
+  /// Total size of the stream in bytes, if the sender declared one.
+  /// Carries the header's `total_length`.
   std::optional<std::size_t> size;
 
   /// Arbitrary key–value attributes attached to the stream.
@@ -180,7 +171,8 @@ struct BaseStreamInfo {
 
 /// Metadata for a text stream.
 struct TextStreamInfo : BaseStreamInfo {
-  /// IDs of any attached streams (for attached files).
+  /// Ids of other streams (for example files) attached to this text stream.
+  /// Set from SendTextOptions::attached_stream_ids on the sending side.
   std::vector<std::string> attachments;
   /// If this stream is a reply to another stream, this field holds its ID
   std::optional<std::string> reply_to_stream_id;

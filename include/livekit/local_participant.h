@@ -106,11 +106,12 @@ public:
   ///       and blocking it stalls room event delivery until the send
   ///       completes. Hand the work to another thread instead.
   /// @param text    UTF-8 text to send.
-  /// @param options Topic (required), destinations, attributes, and so on.
+  /// @param topic   Topic receivers route on. Required.
+  /// @param options Destinations, attributes, message metadata, and so on.
   /// @return Metadata of the sent stream, including its stream id.
   /// @throws DataStreamError if the send fails, or if the room is no longer
   ///         connected or the SDK isn't initialized.
-  TextStreamInfo sendText(const std::string& text, const StreamTextOptions& options);
+  TextStreamInfo sendText(const std::string& text, const std::string& topic, const SendTextOptions& options = {});
 
   /// @brief Send a complete in-memory buffer as a byte data stream.
   ///
@@ -124,11 +125,13 @@ public:
   ///       and blocking it stalls room event delivery until the send
   ///       completes. Hand the work to another thread instead.
   /// @param data    Bytes to send.
-  /// @param options Topic (required), name, MIME type, destinations, and so on.
+  /// @param topic   Topic receivers route on. Required.
+  /// @param options Name, MIME type, destinations, and so on.
   /// @return Metadata of the sent stream, including its stream id.
   /// @throws DataStreamError if the send fails, or if the room is no longer
   ///         connected or the SDK isn't initialized.
-  ByteStreamInfo sendBytes(const std::vector<std::uint8_t>& data, const StreamByteOptions& options);
+  ByteStreamInfo sendBytes(const std::vector<std::uint8_t>& data, const std::string& topic,
+                           const SendByteOptions& options = {});
 
   /// @brief Send a local file as a byte data stream.
   ///
@@ -144,11 +147,12 @@ public:
   ///       and blocking it stalls room event delivery until the send
   ///       completes. Hand the work to another thread instead.
   /// @param path    Path of the file to send (UTF-8).
-  /// @param options Topic (required), name, MIME type, destinations, and so on.
+  /// @param topic   Topic receivers route on. Required.
+  /// @param options Name, MIME type, destinations, and so on.
   /// @return Metadata of the sent stream, including its stream id.
   /// @throws DataStreamError if the file can't be read or the send fails, or
   ///         if the room is no longer connected or the SDK isn't initialized.
-  ByteStreamInfo sendFile(const std::string& path, const StreamByteOptions& options);
+  ByteStreamInfo sendFile(const std::string& path, const std::string& topic, const SendByteOptions& options = {});
 
   /// Publish a SIP DTMF (phone keypad) tone into the room.
   ///

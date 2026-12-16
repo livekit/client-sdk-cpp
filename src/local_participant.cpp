@@ -136,25 +136,28 @@ auto sendOrThrowDataStreamError(const char* operation, Fn&& fn) -> decltype(fn()
 
 } // namespace
 
-TextStreamInfo LocalParticipant::sendText(const std::string& text, const StreamTextOptions& options) {
+TextStreamInfo LocalParticipant::sendText(const std::string& text, const std::string& topic,
+                                          const SendTextOptions& options) {
   const auto handle_id = dataStreamHandle("sendText");
   return sendOrThrowDataStreamError("sendText", [&] {
-    auto fut = FfiClient::instance().sendTextAsync(handle_id, text, toProto(options));
+    auto fut = FfiClient::instance().sendTextAsync(handle_id, text, toProto(topic, options));
     return fromProto(fut.get());
   });
 }
 
-ByteStreamInfo LocalParticipant::sendBytes(const std::vector<std::uint8_t>& data, const StreamByteOptions& options) {
+ByteStreamInfo LocalParticipant::sendBytes(const std::vector<std::uint8_t>& data, const std::string& topic,
+                                           const SendByteOptions& options) {
   const auto handle_id = dataStreamHandle("sendBytes");
   return sendOrThrowDataStreamError("sendBytes", [&] {
-    auto fut = FfiClient::instance().sendBytesAsync(handle_id, data, toProto(options));
+    auto fut = FfiClient::instance().sendBytesAsync(handle_id, data, toProto(topic, options));
     return fromProto(fut.get());
   });
 }
 
-ByteStreamInfo LocalParticipant::sendFile(const std::string& path, const StreamByteOptions& options) {
+ByteStreamInfo LocalParticipant::sendFile(const std::string& path, const std::string& topic,
+                                          const SendByteOptions& options) {
   const auto handle_id = dataStreamHandle("sendFile");
-  proto::StreamByteOptions proto_options = toProto(options);
+  proto::StreamByteOptions proto_options = toProto(topic, options);
   if (!options.name) {
     // Basename of a UTF-8 path. Done on the string rather than via
     // std::filesystem so non-ASCII names survive on Windows.

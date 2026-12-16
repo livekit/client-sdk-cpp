@@ -122,18 +122,6 @@ private:
 class DataStreamSendConformanceTest : public DataStreamConformanceTest {
 protected:
   std::shared_ptr<LocalParticipant> sender() { return lockLocalParticipant(senderRoom()); }
-
-  StreamTextOptions textOptions(const std::string& topic) {
-    StreamTextOptions opts;
-    opts.topic = topic;
-    return opts;
-  }
-
-  StreamByteOptions byteOptions(const std::string& topic) {
-    StreamByteOptions opts;
-    opts.topic = topic;
-    return opts;
-  }
 };
 
 // ---------------------------------------------------------------------------
@@ -147,7 +135,7 @@ TEST_F(DataStreamSendConformanceTest, SendTextShortIncompressibleInlines) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  const auto info = sender()->sendText("short", textOptions(topic));
+  const auto info = sender()->sendText("short", topic);
 
   const auto header = expectInline(sniffer, topic);
   EXPECT_EQ(header.stream_id, info.stream_id);
@@ -167,7 +155,7 @@ TEST_F(DataStreamSendConformanceTest, SendTextShortCompressibleInlines) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendText(kShortCompressible, textOptions(topic));
+  (void)sender()->sendText(kShortCompressible, topic);
 
   const auto header = expectInline(sniffer, topic);
   ASSERT_TRUE(header.total_length.has_value());
@@ -187,7 +175,7 @@ TEST_F(DataStreamSendConformanceTest, SendTextLargeHighlyCompressibleStillInline
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendText(text, textOptions(topic));
+  (void)sender()->sendText(text, topic);
 
   const auto header = expectInline(sniffer, topic);
   ASSERT_TRUE(header.total_length.has_value());
@@ -204,7 +192,7 @@ TEST_F(DataStreamSendConformanceTest, SendTextSomewhatCompressibleIsCompressedMu
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendText(text, textOptions(topic));
+  (void)sender()->sendText(text, topic);
 
   const auto header = expectMultipacket(sniffer, topic);
   ASSERT_TRUE(header.total_length.has_value());
@@ -227,9 +215,9 @@ TEST_F(DataStreamSendConformanceTest, SendTextCompressFalseShortInlines) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = textOptions(topic);
+  SendTextOptions opts;
   opts.compress = false;
-  (void)sender()->sendText(kShortCompressible, opts);
+  (void)sender()->sendText(kShortCompressible, topic, opts);
 
   (void)expectInline(sniffer, topic);
   ASSERT_TRUE(collector.waitFor(1));
@@ -244,9 +232,9 @@ TEST_F(DataStreamSendConformanceTest, SendTextCompressFalseLargeIsUncompressedMu
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = textOptions(topic);
+  SendTextOptions opts;
   opts.compress = false;
-  (void)sender()->sendText(text, opts);
+  (void)sender()->sendText(text, topic, opts);
 
   const auto header = expectMultipacket(sniffer, topic);
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, kMtu, kMtu, 5'000}));
@@ -263,9 +251,9 @@ TEST_F(DataStreamSendConformanceTest, SendTextWithAttachmentsNeverInlines) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = textOptions(topic);
+  SendTextOptions opts;
   opts.attached_stream_ids = {"att1"};
-  (void)sender()->sendText(kShortCompressible, opts);
+  (void)sender()->sendText(kShortCompressible, topic, opts);
 
   const auto header = expectMultipacket(sniffer, topic);
   EXPECT_EQ(header.attached_stream_ids, std::vector<std::string>{"att1"});
@@ -283,7 +271,7 @@ TEST_F(DataStreamSendConformanceTest, SendTextEmptyIsSingleInlinePacket) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendText("", textOptions(topic));
+  (void)sender()->sendText("", topic);
 
   const auto header = expectInline(sniffer, topic);
   ASSERT_TRUE(header.total_length.has_value());
@@ -299,10 +287,10 @@ TEST_F(DataStreamSendConformanceTest, SendTextOversizedAttributesThrows) {
   const auto topic = uniqueTopic("send_big_attrs");
   RawPacketSniffer sniffer(receiverRoom());
 
-  auto opts = textOptions(topic);
+  SendTextOptions opts;
   opts.attributes = {{"big", std::string(20'000, 'x')}};
   try {
-    (void)sender()->sendText("hello", opts);
+    (void)sender()->sendText("hello", topic, opts);
     FAIL() << "a header over the packet size limit must be rejected";
   } catch (const DataStreamError& e) {
     EXPECT_NE(std::string(e.what()).find("stream header exceeds maximum size"), std::string::npos) << e.what();
@@ -322,7 +310,7 @@ TEST_F(DataStreamSendConformanceTest, SendBytesShortIncompressibleInlines) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendBytes(payload, byteOptions(topic));
+  (void)sender()->sendBytes(payload, topic);
 
   const auto header = expectInline(sniffer, topic);
   EXPECT_FALSE(header.is_text);
@@ -337,9 +325,9 @@ TEST_F(DataStreamSendConformanceTest, SendBytesShortCompressibleInlinesAndReturn
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = byteOptions(topic);
+  SendByteOptions opts;
   opts.attributes = {{"foo", "bar"}};
-  const auto info = sender()->sendBytes(toBytes(kShortCompressible), opts);
+  const auto info = sender()->sendBytes(toBytes(kShortCompressible), topic, opts);
 
   EXPECT_EQ(info.name, "unknown");
   EXPECT_EQ(info.mime_type, "application/octet-stream");
@@ -364,7 +352,7 @@ TEST_F(DataStreamSendConformanceTest, SendBytesLargeHighlyCompressibleInlines) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendBytes(toBytes(payload), byteOptions(topic));
+  (void)sender()->sendBytes(toBytes(payload), topic);
 
   const auto header = expectInline(sniffer, topic);
   ASSERT_TRUE(header.total_length.has_value());
@@ -381,7 +369,7 @@ TEST_F(DataStreamSendConformanceTest, SendBytesSomewhatCompressibleIsCompressedM
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendBytes(toBytes(payload), byteOptions(topic));
+  (void)sender()->sendBytes(toBytes(payload), topic);
 
   const auto header = expectMultipacket(sniffer, topic);
   EXPECT_FALSE(header.is_text);
@@ -402,9 +390,9 @@ TEST_F(DataStreamSendConformanceTest, SendBytesCompressFalseLargeIsUncompressedM
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = byteOptions(topic);
+  SendByteOptions opts;
   opts.compress = false;
-  (void)sender()->sendBytes(toBytes(payload), opts);
+  (void)sender()->sendBytes(toBytes(payload), topic, opts);
 
   const auto header = expectMultipacket(sniffer, topic);
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, kMtu, 10'000}));
@@ -426,7 +414,7 @@ TEST_F(DataStreamSendConformanceTest, SendFileNeverInlinesAndCompresses) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  const auto info = sender()->sendFile(file.path(), byteOptions(topic));
+  const auto info = sender()->sendFile(file.path(), topic);
 
   EXPECT_EQ(info.name, "ones.bin") << "the name defaults to the file's name";
   const auto header = expectMultipacket(sniffer, topic);
@@ -450,9 +438,9 @@ TEST_F(DataStreamSendConformanceTest, SendFileUncompressedSplitsAtMtu) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = byteOptions(topic);
+  SendByteOptions opts;
   opts.compress = false;
-  (void)sender()->sendFile(file.path(), opts);
+  (void)sender()->sendFile(file.path(), topic, opts);
 
   const auto header = expectMultipacket(sniffer, topic);
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, 5'000}));
@@ -471,7 +459,7 @@ TEST_F(DataStreamSendConformanceTest, SendFileIncompressibleCompressedExpands) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendFile(file.path(), byteOptions(topic));
+  (void)sender()->sendFile(file.path(), topic);
 
   const auto header = expectMultipacket(sniffer, topic);
   const auto sizes = chunkSizes(sniffer, header.stream_id);
@@ -491,7 +479,7 @@ TEST_F(DataStreamSendConformanceTest, SendFileEmptyFile) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  (void)sender()->sendFile(file.path(), byteOptions(topic));
+  (void)sender()->sendFile(file.path(), topic);
 
   const auto header = expectMultipacket(sniffer, topic);
   ASSERT_TRUE(header.total_length.has_value());
@@ -505,7 +493,7 @@ TEST_F(DataStreamSendConformanceTest, SendFileEmptyFile) {
 TEST_F(DataStreamSendConformanceTest, SendFileMissingFileThrows) {
   const auto topic = uniqueTopic("file_missing");
   const auto missing = (std::filesystem::temp_directory_path() / uniqueStreamId("missing") / "nope.bin").string();
-  EXPECT_THROW((void)sender()->sendFile(missing, byteOptions(topic)), DataStreamError);
+  EXPECT_THROW((void)sender()->sendFile(missing, topic), DataStreamError);
 }
 
 // ---------------------------------------------------------------------------
@@ -521,8 +509,8 @@ TEST_F(DataStreamSendConformanceTest, BroadcastToEmptyRoomSucceeds) {
   }
   ASSERT_TRUE(senderRoom().remoteParticipants().empty());
   const auto topic = uniqueTopic("empty_room");
-  EXPECT_NO_THROW((void)sender()->sendText(kShortCompressible, textOptions(topic)));
-  EXPECT_NO_THROW((void)sender()->sendBytes(toBytes(kShortCompressible), byteOptions(topic)));
+  EXPECT_NO_THROW((void)sender()->sendText(kShortCompressible, topic));
+  EXPECT_NO_THROW((void)sender()->sendBytes(toBytes(kShortCompressible), topic));
 }
 
 } // namespace livekit::test::ds

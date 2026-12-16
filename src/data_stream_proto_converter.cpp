@@ -46,9 +46,9 @@ TextStreamOperationType fromProto(proto::TextStreamInfo::OperationType in) {
   }
 }
 
-proto::StreamTextOptions toProto(const StreamTextOptions& in) {
+proto::StreamTextOptions toProto(const std::string& topic, const SendTextOptions& in) {
   proto::StreamTextOptions out;
-  out.set_topic(in.topic);
+  out.set_topic(topic);
   for (const auto& kv : in.attributes) {
     (*out.mutable_attributes())[kv.first] = kv.second;
   }
@@ -64,12 +64,13 @@ proto::StreamTextOptions toProto(const StreamTextOptions& in) {
   for (const auto& id : in.attached_stream_ids) {
     out.add_attached_stream_ids(id);
   }
-  // Unset means Create / not generated on the wire; only send non-defaults.
+  // Unset means Create / unversioned / not generated on the wire; only send
+  // non-defaults.
   if (in.operation_type != TextStreamOperationType::Create) {
     out.set_operation_type(toProto(in.operation_type));
   }
-  if (in.version) {
-    out.set_version(*in.version);
+  if (in.version != 0) {
+    out.set_version(in.version);
   }
   if (in.generated) {
     out.set_generated(true);
@@ -81,9 +82,9 @@ proto::StreamTextOptions toProto(const StreamTextOptions& in) {
   return out;
 }
 
-proto::StreamByteOptions toProto(const StreamByteOptions& in) {
+proto::StreamByteOptions toProto(const std::string& topic, const SendByteOptions& in) {
   proto::StreamByteOptions out;
-  out.set_topic(in.topic);
+  out.set_topic(topic);
   for (const auto& kv : in.attributes) {
     (*out.mutable_attributes())[kv.first] = kv.second;
   }
@@ -98,9 +99,6 @@ proto::StreamByteOptions toProto(const StreamByteOptions& in) {
   }
   if (in.mime_type) {
     out.set_mime_type(*in.mime_type);
-  }
-  if (in.total_length) {
-    out.set_total_length(*in.total_length);
   }
   out.set_compress(in.compress);
   if (in.sender_identity) {
