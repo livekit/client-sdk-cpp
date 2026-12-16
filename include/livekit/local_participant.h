@@ -99,7 +99,7 @@ public:
   /// Blocks until the SDK reports the send complete. When every recipient
   /// supports it, small messages go out as a single packet and the payload is
   /// compressed (unless @c options.compress is false). Receivers get the
-  /// message through Room::registerTextStreamHandler() on @c options.topic.
+  /// message through Room::registerTextStreamHandler() on @p topic.
   ///
   /// @note Blocks the calling thread. Do not call this from a stream handler
   ///       or a RoomDelegate callback: those run on the SDK's event thread,
@@ -118,7 +118,7 @@ public:
   /// Blocks until the SDK reports the send complete. When every recipient
   /// supports it, small payloads go out as a single packet and the payload is
   /// compressed (unless @c options.compress is false). Receivers get the data
-  /// through Room::registerByteStreamHandler() on @c options.topic.
+  /// through Room::registerByteStreamHandler() on @p topic.
   ///
   /// @note Blocks the calling thread. Do not call this from a stream handler
   ///       or a RoomDelegate callback: those run on the SDK's event thread,
