@@ -563,7 +563,8 @@ TEST_F(DataStreamSendConformanceTest, StreamBytesNeverCompressesOrInlines) {
   writer->write({0, 1, 2, 3});
   writer->close();
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(header.name, "blob.bin");
   ASSERT_TRUE(header.total_length.has_value()) << "a declared total_length is sent in the header";
   EXPECT_EQ(*header.total_length, 4U);
@@ -585,7 +586,8 @@ TEST_F(DataStreamSendConformanceTest, StreamBytesMultiWriteSplitsAtMtu) {
   writer->write(block);
   writer->close();
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, 5'000, kMtu, 5'000}));
   EXPECT_EQ(chunkIndices(sniffer, header.stream_id), (std::vector<std::uint64_t>{0, 1, 2, 3}));
   ASSERT_TRUE(collector.waitFor(1));
@@ -604,7 +606,8 @@ TEST_F(DataStreamSendConformanceTest, StreamTextSplitsOnUtf8BoundariesAtMtu) {
   writer->write(text);
   writer->close();
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   const auto chunks = sniffer.chunks(header.stream_id);
   ASSERT_EQ(chunks.size(), 2U);
   EXPECT_EQ(chunks[0].content.size(), 14'999U) << "the split moves back to the character boundary";
@@ -628,7 +631,8 @@ TEST_F(DataStreamSendConformanceTest, CloseWithAttributesSendsTrailerAttributes)
   writer->write("hello");
   writer->close("", {{"result", "ok"}, {"stage", "end"}});
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   const auto trailer = sniffer.trailers(header.stream_id);
   ASSERT_EQ(trailer.size(), 1U);
   EXPECT_EQ(trailer[0].reason, "");
@@ -691,7 +695,8 @@ TEST_F(DataStreamSendConformanceTest, DestroyedWriterSendsTrailer) {
     writer->write("unfinished");
   }).join();
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_FALSE(header.stream_id.empty());
   ASSERT_TRUE(collector.waitFor(1));
   EXPECT_EQ(collector.only().content, "unfinished");
@@ -711,7 +716,8 @@ TEST_F(DataStreamSendConformanceTest, PacketsAreAttributedToTheSender) {
   writer->write("hello");
   writer->close();
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(header.sender, senderIdentity());
   for (const auto& c : sniffer.chunks(header.stream_id)) {
     EXPECT_EQ(c.sender, senderIdentity());

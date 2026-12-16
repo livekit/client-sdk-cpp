@@ -60,40 +60,6 @@ std::string generateRandomId(std::size_t bytes = 16) {
   return out;
 }
 
-<<<<<<< HEAD
-// Split UTF-8 string into chunks of at most max_bytes, not breaking codepoints.
-std::vector<std::string> splitUtf8(const std::string& s, std::size_t max_bytes) {
-  std::vector<std::string> result;
-  if (s.empty()) {
-    return result;
-  }
-
-  std::size_t i = 0;
-  const std::size_t n = s.size();
-
-  while (i < n) {
-    std::size_t end = std::min(i + max_bytes, n);
-
-    // Only an interior boundary can split a code point; n already includes
-    // the complete final character.
-    while (end > i && end < n && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) {
-      --end;
-    }
-
-    if (end == i) {
-      // Fallback: avoid infinite loop if bytes are pathological.
-      end = std::min(i + max_bytes, n);
-    }
-
-    result.emplace_back(s.substr(i, end - i));
-    i = end;
-  }
-
-  return result;
-}
-
-=======
->>>>>>> ea2c190 (Move data stream writers to FFI writer handles; add streamText/streamBytes)
 void fillBaseInfo(BaseStreamInfo& dst, const std::string& stream_id, const std::string& mime_type,
                   const std::string& topic, std::int64_t timestamp_ms, const std::optional<std::size_t>& total_size,
                   const std::map<std::string, std::string>& attrs) {
@@ -588,8 +554,8 @@ std::uint64_t TextStreamWriter::openStream(std::uint64_t participant_handle) {
   if (operation_type_ != TextStreamOperationType::Create) {
     options.set_operation_type(toProto(operation_type_));
   }
-  if (version_) {
-    options.set_version(*version_);
+  if (version_ != 0) {
+    options.set_version(version_);
   }
   if (generated_) {
     options.set_generated(true);

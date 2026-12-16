@@ -36,7 +36,6 @@
 #include "livekit/local_data_track.h"
 #include "livekit/local_video_track.h"
 #include "livekit/participant.h"
-#include "livekit/room_event_types.h"
 #include "livekit/result.h"
 #include "livekit/room_event_types.h"
 #include "livekit/rpc_error.h"

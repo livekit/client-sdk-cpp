@@ -572,6 +572,11 @@ protected:
   /// @return The FFI writer handle.
   virtual std::uint64_t openStream(std::uint64_t participant_handle);
 
+  /// @brief Record the metadata the SDK core assigned when the stream opened.
+  /// @param timestamp_ms Stream creation time reported by the core.
+  /// @param mime_type    MIME type reported by the core.
+  void applyOpenedInfo(std::int64_t timestamp_ms, const std::string& mime_type);
+
   StreamKind kind_ = StreamKind::kUnknown;
   std::string reply_to_id_;
   std::string byte_name_; // Used by ByteStreamWriter
@@ -617,7 +622,6 @@ private:
 
   void openLocked();
   void closeLocked(const std::string& reason, const std::map<std::string, std::string>& attributes);
-  void applyOpenedInfo(std::int64_t timestamp_ms, const std::string& mime_type);
   std::uint64_t takeHandle() noexcept;
   void onParticipantDisconnected() noexcept;
   [[noreturn]] void throwNotConnected() const;
@@ -692,7 +696,7 @@ private:
   TextStreamInfo info_;
   std::vector<std::string> attached_stream_ids_;
   TextStreamOperationType operation_type_ = TextStreamOperationType::Create;
-  std::optional<std::int32_t> version_;
+  std::int32_t version_ = 0;
   bool generated_ = false;
 };
 
