@@ -487,9 +487,7 @@ TEST_F(DataStreamE2ETest, ReceiveSizeLimitEndsStreamWithError) {
   TextStreamCollector collector;
   collector.registerOn(*rooms[1], topic);
 
-  StreamTextOptions options;
-  options.topic = topic;
-  (void)lockLocalParticipant(*rooms[0])->sendText(compressibleText(50 * 1024), options);
+  (void)lockLocalParticipant(*rooms[0])->sendText(compressibleText(50 * 1024), topic);
 
   ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
   ASSERT_TRUE(collector.error().has_value()) << "an oversized stream must surface an error";
