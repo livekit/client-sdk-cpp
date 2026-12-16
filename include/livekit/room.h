@@ -75,10 +75,16 @@ struct RtcConfig {
 
 /// @brief Data stream settings applied when connecting.
 struct DataStreamOptions {
-  /// Maximum number of (decompressed) bytes accepted per incoming data stream.
-  /// A stream that exceeds it ends with a DataStreamError on the reader.
+  /// Maximum number of bytes accepted per incoming data stream, measured
+  /// after decompression rather than on the wire: a small compressed stream
+  /// that inflates past this is still rejected. A stream that exceeds it ends
+  /// with a DataStreamError on its reader.
   ///
-  /// If unset, the SDK default (5 GB) is used.
+  /// This bounds one stream at a time. It reserves no memory and does not cap
+  /// how many streams may be open at once.
+  ///
+  /// Unset uses the SDK core's default (5 GB); 0 is a real limit that rejects
+  /// every non-empty stream.
   std::optional<std::uint64_t> max_payload_byte_length;
 };
 

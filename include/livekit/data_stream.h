@@ -348,6 +348,12 @@ public:
   ///       not merged into info() on this path, unlike readNext() and
   ///       readAll(): the SDK core reports only the written path.
   ///
+  /// Any failure still consumes the stream, including a rejected file name:
+  /// the SDK core takes the reader before it validates the name, so there is
+  /// nothing left to retry with a corrected one. A transfer that fails
+  /// part-way leaves the partial file on disk; the SDK does not remove it.
+  /// close() does not cancel a writeToFile() already in progress.
+  ///
   /// @param directory     Directory to write into; the system temporary
   ///                      directory when unset.
   /// @param name_override File name to use instead of the stream's name.
