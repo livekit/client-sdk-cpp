@@ -290,6 +290,11 @@ private:
 /// incoming data until one of them is called; dropping every reference to an
 /// unconsumed reader discards the stream.
 ///
+/// Consume the stream while the room is connected. Because delivery only
+/// starts on the first read, a stream left unconsumed is lost when the room
+/// disconnects, even if it had already arrived in full: the reader is ended
+/// with an error and its data is no longer reachable.
+///
 /// Reading blocks the calling thread. Stream handlers run on the SDK's event
 /// thread, which also delivers the chunks, so never read from inside the
 /// handler: move the reader to another thread first.
@@ -329,8 +334,19 @@ public:
   ///
   /// The file is named after the stream (info().name) unless
   /// @p name_override is given. Either must be a plain file name: names with
-  /// path separators, "..", or an absolute path are rejected, so a sender
-  /// can't choose where the file goes. An existing file is overwritten.
+  /// path separators, "..", or an absolute path are rejected.
+  ///
+  /// @warning That check constrains the name, not where it resolves to. The
+  ///          destination is opened for truncation and a symlink there is
+  ///          followed, so an existing file is overwritten — including one
+  ///          outside @p directory reached through a symlink planted at the
+  ///          destination. The sender chooses the name, so pass a directory
+  ///          only your application can write to rather than relying on the
+  ///          shared temporary directory this defaults to.
+  ///
+  /// @note Final attributes the sender attached when closing the stream are
+  ///       not merged into info() on this path, unlike readNext() and
+  ///       readAll(): the SDK core reports only the written path.
   ///
   /// @param directory     Directory to write into; the system temporary
   ///                      directory when unset.
