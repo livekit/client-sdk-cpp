@@ -192,16 +192,18 @@ ByteStreamInfo LocalParticipant::sendFile(const std::string& path, const std::st
   });
 }
 
-std::unique_ptr<TextStreamWriter> LocalParticipant::streamText(const StreamTextOptions& options) {
+std::unique_ptr<TextStreamWriter> LocalParticipant::streamText(const std::string& topic,
+                                                               const StreamTextOptions& options) {
   (void)dataStreamHandle("streamText");
-  std::unique_ptr<TextStreamWriter> writer(new TextStreamWriter(TextStreamWriter::FactoryTag{}, *this, options));
+  std::unique_ptr<TextStreamWriter> writer(new TextStreamWriter(TextStreamWriter::FactoryTag{}, *this, topic, options));
   writer->open();
   return writer;
 }
 
-std::unique_ptr<ByteStreamWriter> LocalParticipant::streamBytes(const StreamByteOptions& options) {
+std::unique_ptr<ByteStreamWriter> LocalParticipant::streamBytes(const std::string& topic,
+                                                                const StreamByteOptions& options) {
   (void)dataStreamHandle("streamBytes");
-  std::unique_ptr<ByteStreamWriter> writer(new ByteStreamWriter(ByteStreamWriter::FactoryTag{}, *this, options));
+  std::unique_ptr<ByteStreamWriter> writer(new ByteStreamWriter(ByteStreamWriter::FactoryTag{}, *this, topic, options));
   writer->open();
   return writer;
 }

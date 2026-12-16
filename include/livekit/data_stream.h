@@ -156,6 +156,87 @@ struct SendByteOptions {
   std::optional<std::string> sender_identity;
 };
 
+/// @brief Options for an incremental text stream.
+///
+/// Used by LocalParticipant::streamText(). Every field is optional; the
+/// required topic is a parameter of the call.
+///
+/// These are the one-shot send options minus `compress`: an incremental
+/// stream's content is not known when it opens, so the SDK core never
+/// compresses it.
+struct StreamTextOptions {
+  /// Arbitrary key/value attributes sent with the stream header.
+  std::map<std::string, std::string> attributes;
+
+  /// Identities of the participants that should receive the stream. Empty
+  /// means every participant in the room.
+  std::vector<std::string> destination_identities;
+
+  /// Stream id to use. A unique id is generated when unset.
+  std::optional<std::string> stream_id;
+
+  /// Id of the stream this stream replies to, if any.
+  std::optional<std::string> reply_to_stream_id;
+
+  /// Ids of other streams (for example files) attached to this text stream.
+  std::vector<std::string> attached_stream_ids;
+
+  /// Operation this stream performs (new message, edit, deletion, reaction).
+  TextStreamOperationType operation_type = TextStreamOperationType::Create;
+
+  /// Version of the message this stream creates or updates. 0 means
+  /// unversioned; see SendTextOptions::version.
+  std::int32_t version = 0;
+
+  /// Whether the text was generated, for example by an agent transcribing a
+  /// participant's speech.
+  bool generated = false;
+
+  /// Identity to send as. Leave unset to send as the local participant;
+  /// setting it requires the impersonation permission.
+  std::optional<std::string> sender_identity;
+
+  // No total_length: the FFI's text stream options cannot carry a declared
+  // size, so one could not reach receivers. Byte streams can; see
+  // StreamByteOptions::total_length.
+};
+
+/// @brief Options for an incremental byte stream.
+///
+/// Used by LocalParticipant::streamBytes(). Every field is optional; the
+/// required topic is a parameter of the call.
+///
+/// These are the one-shot send options minus `compress` (an incremental
+/// stream's content is not known when it opens, so the core never compresses
+/// it) plus `total_length`, which only an incremental stream needs to declare.
+struct StreamByteOptions {
+  /// Arbitrary key/value attributes sent with the stream header.
+  std::map<std::string, std::string> attributes;
+
+  /// Identities of the participants that should receive the stream. Empty
+  /// means every participant in the room.
+  std::vector<std::string> destination_identities;
+
+  /// Stream id to use. A unique id is generated when unset.
+  std::optional<std::string> stream_id;
+
+  /// Name of the payload (for example a file name).
+  std::optional<std::string> name;
+
+  /// MIME type of the payload. When unset, the SDK uses
+  /// "application/octet-stream".
+  std::optional<std::string> mime_type;
+
+  /// Total payload size in bytes, if known up front. Receivers see it as
+  /// ByteStreamInfo::size and the SDK core checks the stream against it, so a
+  /// stream that does not match the declared length fails on the receiver.
+  std::optional<std::uint64_t> total_length;
+
+  /// Identity to send as. Leave unset to send as the local participant;
+  /// setting it requires the impersonation permission.
+  std::optional<std::string> sender_identity;
+};
+
 /// Base metadata for any stream (text or bytes).
 struct BaseStreamInfo {
   /// Unique identifier for this stream.
@@ -480,6 +561,17 @@ protected:
   bool header_sent_ = false;
   /// Unused; chunking is done by the SDK core.
   std::uint64_t next_chunk_index_ = 0;
+  /// @brief Open the underlying FFI stream and record its metadata.
+  ///
+  /// Overridden by TextStreamWriter and ByteStreamWriter. The base version
+  /// rejects the open: a type deriving from BaseStreamWriter directly has no
+  /// header fields the SDK knows how to send. Virtual rather than keyed on
+  /// kind_, so setting kind_ in a foreign subclass cannot cause a bad cast.
+  ///
+  /// @param participant_handle FFI handle id of the local participant.
+  /// @return The FFI writer handle.
+  virtual std::uint64_t openStream(std::uint64_t participant_handle);
+
   StreamKind kind_ = StreamKind::kUnknown;
   std::string reply_to_id_;
   std::string byte_name_; // Used by ByteStreamWriter
@@ -555,10 +647,18 @@ public:
   /// @param topic                  Topic receivers register handlers on.
   /// @param attributes             Attributes sent with the stream header.
   /// @param stream_id              Stream id; generated when empty.
-  /// @param total_size             Recorded locally in info() only; text streams can't transmit a size.
+  /// @param total_size             Recorded locally in info() only; see the note below.
   /// @param reply_to_id            Id of the stream this one replies to, or empty.
   /// @param destination_identities Recipients; empty for everyone.
   /// @param sender_identity        Identity to send as; defaults to the local participant.
+  ///
+  /// @note Behaviour change: @p total_size no longer reaches receivers. The
+  ///       previous implementation built the stream header itself and put the
+  ///       declared length on it, so receivers saw the size and the SDK core
+  ///       failed a stream whose length did not match. The FFI's text stream
+  ///       options carry no length field, so on this path the value is kept
+  ///       only in info(). Byte streams are unaffected - see
+  ///       StreamByteOptions::total_length.
   [[deprecated("Constructing TextStreamWriter directly is deprecated; use LocalParticipant::streamText instead")]]
   TextStreamWriter(LocalParticipant& local_participant, const std::string& topic = "",
                    const std::map<std::string, std::string>& attributes = {}, const std::string& stream_id = "",
@@ -584,7 +684,10 @@ private:
   friend class LocalParticipant;
   struct FactoryTag {};
 
-  TextStreamWriter(FactoryTag, LocalParticipant& local_participant, const StreamTextOptions& options);
+  TextStreamWriter(FactoryTag, LocalParticipant& local_participant, const std::string& topic,
+                   const StreamTextOptions& options);
+
+  std::uint64_t openStream(std::uint64_t participant_handle) override;
 
   TextStreamInfo info_;
   std::vector<std::string> attached_stream_ids_;
@@ -638,7 +741,10 @@ private:
   friend class LocalParticipant;
   struct FactoryTag {};
 
-  ByteStreamWriter(FactoryTag, LocalParticipant& local_participant, const StreamByteOptions& options);
+  ByteStreamWriter(FactoryTag, LocalParticipant& local_participant, const std::string& topic,
+                   const StreamByteOptions& options);
+
+  std::uint64_t openStream(std::uint64_t participant_handle) override;
 
   ByteStreamInfo info_;
 };

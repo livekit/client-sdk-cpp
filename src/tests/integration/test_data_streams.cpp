@@ -26,6 +26,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -281,8 +282,7 @@ TEST_F(DataStreamE2ETest, TextStreamRoundTripEndToEnd) {
   collector.registerOn(*receiver_room, topic);
 
   StreamTextOptions options;
-  options.topic = topic;
-  auto writer = sender->streamText(options);
+  auto writer = sender->streamText(topic, options);
   writer->write("hello, ");
   writer->write("world!");
   writer->close();
@@ -311,9 +311,8 @@ TEST_F(DataStreamE2ETest, TextStreamReplyToStreamIdIsRoutedEndToEnd) {
   collector.registerOn(*receiver_room, topic);
 
   StreamTextOptions options;
-  options.topic = topic;
   options.reply_to_stream_id = reply_to_id;
-  auto writer = lockLocalParticipant(*sender_room)->streamText(options);
+  auto writer = lockLocalParticipant(*sender_room)->streamText(topic, options);
   writer->write("reply payload");
   writer->close();
 
@@ -337,9 +336,8 @@ TEST_F(DataStreamE2ETest, ByteStreamRoundTripEndToEnd) {
   collector.registerOn(*receiver_room, topic);
 
   StreamByteOptions options;
-  options.topic = topic;
   options.name = "payload.bin";
-  auto writer = lockLocalParticipant(*sender_room)->streamBytes(options);
+  auto writer = lockLocalParticipant(*sender_room)->streamBytes(topic, options);
   writer->write(payload);
   writer->close();
 
@@ -521,9 +519,8 @@ TEST_F(DataStreamE2ETest, TrailerAttributesAreMergedIntoInfo) {
   collector.registerOn(*rooms[1], topic);
 
   StreamTextOptions options;
-  options.topic = topic;
   options.attributes = {{"header_key", "h"}};
-  auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamText(topic, options);
   writer->write("body");
   writer->close("", {{"trailer_key", "t"}});
 
@@ -542,9 +539,8 @@ TEST_F(DataStreamE2ETest, AbnormalCloseSurfacesError) {
   collector.registerOn(*rooms[1], topic);
 
   StreamByteOptions options;
-  options.topic = topic;
   options.name = "partial.bin";
-  auto writer = lockLocalParticipant(*rooms[0])->streamBytes(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamBytes(topic, options);
   writer->write({1, 2, 3});
   writer->close("boom");
 
@@ -562,8 +558,7 @@ TEST_F(DataStreamE2ETest, ReceiverDisconnectMidStreamWakesReader) {
   collector.registerOn(*rooms[1], topic);
 
   StreamTextOptions options;
-  options.topic = topic;
-  auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamText(topic, options);
   writer->write("first part");
   // Give the receiver time to open the reader and block on the next chunk.
   std::this_thread::sleep_for(1s);
@@ -588,8 +583,7 @@ TEST_F(DataStreamE2ETest, ReaderCloseWakesPendingRead) {
   });
 
   StreamTextOptions options;
-  options.topic = topic;
-  auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamText(topic, options);
   writer->write("first");
   {
     std::unique_lock<std::mutex> lock(mutex);
@@ -683,8 +677,7 @@ TEST_F(DataStreamE2ETest, StreamTextIncrementalUnicode) {
   collector.registerOn(*rooms[1], topic);
 
   StreamTextOptions options;
-  options.topic = topic;
-  auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamText(topic, options);
   EXPECT_EQ(writer->info().mime_type, "text/plain");
   std::string expected;
   for (int i = 0; i < 4; ++i) {
@@ -722,10 +715,9 @@ TEST_F(DataStreamE2ETest, StreamBytesLargePayloads) {
     collector.registerOn(*rooms[1], topic);
 
     StreamByteOptions options;
-    options.topic = topic;
     options.name = "big.bin";
     options.total_length = payload.size();
-    auto writer = sender->streamBytes(options);
+    auto writer = sender->streamBytes(topic, options);
     const std::size_t half = payload.size() / 2;
     writer->write(std::vector<std::uint8_t>(payload.begin(), payload.begin() + static_cast<std::ptrdiff_t>(half)));
     writer->write(std::vector<std::uint8_t>(payload.begin() + static_cast<std::ptrdiff_t>(half), payload.end()));
@@ -750,20 +742,33 @@ TEST_F(DataStreamE2ETest, CloseWaitsForInFlightWrite) {
   collector.registerOn(*rooms[1], topic);
 
   StreamByteOptions options;
-  options.topic = topic;
-  auto writer = lockLocalParticipant(*rooms[0])->streamBytes(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamBytes(topic, options);
 
-  std::atomic<bool> write_started{false};
+  // The worker's exception must not escape its thread: an uncaught throw here
+  // would terminate the whole test binary rather than fail this test.
+  std::exception_ptr write_error;
+  std::atomic<bool> write_entered{false};
   std::thread write_thread([&] {
-    write_started = true;
-    writer->write(payload);
+    try {
+      write_entered = true;
+      writer->write(payload);
+    } catch (...) {
+      write_error = std::current_exception();
+    }
   });
-  while (!write_started) {
+  while (!write_entered) {
     std::this_thread::yield();
   }
-  std::this_thread::sleep_for(5ms);
+  // Best effort at letting the write reach the SDK core before closing. There
+  // is no observable point inside write() to synchronize on, so losing the
+  // race surfaces as the captured exception below rather than as a hang or a
+  // terminated process.
+  std::this_thread::sleep_for(50ms);
   writer->close(); // Must not overtake the write.
   write_thread.join();
+  if (write_error) {
+    std::rethrow_exception(write_error);
+  }
 
   ASSERT_TRUE(collector.wait(std::chrono::seconds(30))) << "Timed out waiting for byte stream";
   EXPECT_FALSE(collector.error().has_value()) << *collector.error();
@@ -774,8 +779,7 @@ TEST_F(DataStreamE2ETest, CloseWaitsForInFlightWrite) {
 TEST_F(DataStreamE2ETest, WriteAfterCloseThrows) {
   auto rooms = testRooms(2);
   StreamTextOptions options;
-  options.topic = makeTopic("write_after_close");
-  auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamText(makeTopic("write_after_close"), options);
   writer->write("once");
   writer->close();
   EXPECT_THROW(writer->write("twice"), DataStreamError);
@@ -790,8 +794,7 @@ TEST_F(DataStreamE2ETest, WriteAfterDisconnectThrows) {
   collector.registerOn(*rooms[1], topic);
 
   StreamTextOptions options;
-  options.topic = topic;
-  auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+  auto writer = lockLocalParticipant(*rooms[0])->streamText(topic, options);
   writer->write("before");
   ASSERT_TRUE(rooms[0]->disconnect());
 
@@ -813,8 +816,7 @@ TEST_F(DataStreamE2ETest, WriterDestroyedWithoutCloseEndsStream) {
 
   {
     StreamTextOptions options;
-    options.topic = topic;
-    auto writer = lockLocalParticipant(*rooms[0])->streamText(options);
+    auto writer = lockLocalParticipant(*rooms[0])->streamText(topic, options);
     writer->write("unfinished");
   } // Destroyed without close().
 

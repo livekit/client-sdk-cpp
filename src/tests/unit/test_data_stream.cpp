@@ -439,11 +439,9 @@ TEST(DataStreamWriterTest, FactoriesThrowWhenNotInitialized) {
   ASSERT_FALSE(FfiClient::instance().isInitialized());
   auto participant = detachedParticipant();
   StreamTextOptions text_options;
-  text_options.topic = "t";
   StreamByteOptions byte_options;
-  byte_options.topic = "t";
-  EXPECT_THROW((void)participant->streamText(text_options), DataStreamError);
-  EXPECT_THROW((void)participant->streamBytes(byte_options), DataStreamError);
+  EXPECT_THROW((void)participant->streamText("t", text_options), DataStreamError);
+  EXPECT_THROW((void)participant->streamBytes("t", byte_options), DataStreamError);
 }
 
 #if defined(__GNUC__) || defined(__clang__)

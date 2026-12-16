@@ -529,7 +529,7 @@ TEST_F(DataStreamSendConformanceTest, StreamTextSendsEachPacketAsItIsWritten) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto writer = sender()->streamText(textOptions(topic));
+  auto writer = sender()->streamText(topic);
   const auto header = sniffer.waitForHeader(topic);
   ASSERT_TRUE(header.has_value()) << "the header is sent when the writer opens";
   EXPECT_EQ(header->stream_id, writer->streamId());
@@ -556,10 +556,10 @@ TEST_F(DataStreamSendConformanceTest, StreamBytesNeverCompressesOrInlines) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = byteOptions(topic);
+  StreamByteOptions opts;
   opts.name = "blob.bin";
   opts.total_length = 4;
-  auto writer = sender()->streamBytes(opts);
+  auto writer = sender()->streamBytes(topic, opts);
   writer->write({0, 1, 2, 3});
   writer->close();
 
@@ -580,7 +580,7 @@ TEST_F(DataStreamSendConformanceTest, StreamBytesMultiWriteSplitsAtMtu) {
   ByteStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto writer = sender()->streamBytes(byteOptions(topic));
+  auto writer = sender()->streamBytes(topic);
   writer->write(block);
   writer->write(block);
   writer->close();
@@ -600,7 +600,7 @@ TEST_F(DataStreamSendConformanceTest, StreamTextSplitsOnUtf8BoundariesAtMtu) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto writer = sender()->streamText(textOptions(topic));
+  auto writer = sender()->streamText(topic);
   writer->write(text);
   writer->close();
 
@@ -622,9 +622,9 @@ TEST_F(DataStreamSendConformanceTest, CloseWithAttributesSendsTrailerAttributes)
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = textOptions(topic);
+  StreamTextOptions opts;
   opts.attributes = {{"stage", "start"}};
-  auto writer = sender()->streamText(opts);
+  auto writer = sender()->streamText(topic, opts);
   writer->write("hello");
   writer->close("", {{"result", "ok"}, {"stage", "end"}});
 
@@ -647,7 +647,7 @@ TEST_F(DataStreamSendConformanceTest, CloseWithReasonSendsReasonAndAttributes) {
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto writer = sender()->streamText(textOptions(topic));
+  auto writer = sender()->streamText(topic);
   writer->close("aborted", {{"cause", "cancelled"}});
 
   const auto header = sniffer.waitForHeader(topic);
@@ -667,10 +667,10 @@ TEST_F(DataStreamSendConformanceTest, StreamTextOversizedAttributesThrows) {
   const auto topic = uniqueTopic("writer_big_attrs");
   RawPacketSniffer sniffer(receiverRoom());
 
-  auto opts = textOptions(topic);
+  StreamTextOptions opts;
   opts.attributes = {{"big", std::string(20'000, 'x')}};
   try {
-    (void)sender()->streamText(opts);
+    (void)sender()->streamText(topic, opts);
     FAIL() << "a header over the packet size limit must be rejected";
   } catch (const DataStreamError& e) {
     EXPECT_NE(std::string(e.what()).find("stream header exceeds maximum size"), std::string::npos) << e.what();
@@ -687,7 +687,7 @@ TEST_F(DataStreamSendConformanceTest, DestroyedWriterSendsTrailer) {
   collector.registerOn(receiverRoom(), topic);
 
   std::thread([&] {
-    auto writer = sender()->streamText(textOptions(topic));
+    auto writer = sender()->streamText(topic);
     writer->write("unfinished");
   }).join();
 
@@ -707,7 +707,7 @@ TEST_F(DataStreamSendConformanceTest, PacketsAreAttributedToTheSender) {
   const auto topic = uniqueTopic("identity_default");
   RawPacketSniffer sniffer(receiverRoom());
 
-  auto writer = sender()->streamText(textOptions(topic));
+  auto writer = sender()->streamText(topic);
   writer->write("hello");
   writer->close();
 
@@ -757,21 +757,24 @@ TEST_F(DataStreamSendConformanceTest, TargetedStreamsReachOnlyTheirDestinations)
   ByteStreamCollector bystander_bytes;
   bystander_bytes.registerOn(bystander, topic);
 
-  auto text_opts = textOptions(topic);
-  text_opts.destination_identities = {identityOf(target)};
-  auto byte_opts = byteOptions(topic);
-  byte_opts.destination_identities = {identityOf(target)};
+  const std::vector<std::string> only_target{identityOf(target)};
+  SendTextOptions text_opts;
+  text_opts.destination_identities = only_target;
+  SendByteOptions byte_opts;
+  byte_opts.destination_identities = only_target;
+  StreamTextOptions stream_opts;
+  stream_opts.destination_identities = only_target;
 
   // Inline, compressed multi-packet, writer, and file streams.
-  (void)sender()->sendText(kShortCompressible, text_opts);
+  (void)sender()->sendText(kShortCompressible, topic, text_opts);
   const auto large = randomText(50'000);
-  (void)sender()->sendText(large, text_opts);
-  auto writer = sender()->streamText(text_opts);
+  (void)sender()->sendText(large, topic, text_opts);
+  auto writer = sender()->streamText(topic, stream_opts);
   writer->write("written");
   writer->close();
   const auto file_content = randomBytes(20'000);
   TempFile file("targeted.bin", file_content);
-  (void)sender()->sendFile(file.path(), byte_opts);
+  (void)sender()->sendFile(file.path(), topic, byte_opts);
 
   ASSERT_TRUE(target_text.waitFor(3));
   ASSERT_TRUE(target_bytes.waitFor(1));
@@ -801,15 +804,17 @@ TEST_F(DataStreamSendConformanceTest, SenderIdentityOptionIsAcceptedAndDelivers)
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
 
-  auto opts = textOptions(topic);
+  SendTextOptions opts;
   opts.sender_identity = "impostor";
-  auto writer = sender()->streamText(opts);
+  StreamTextOptions stream_opts;
+  stream_opts.sender_identity = "impostor";
+  auto writer = sender()->streamText(topic, stream_opts);
   writer->write("written");
   writer->close();
-  (void)sender()->sendText("inline", opts);
+  (void)sender()->sendText("inline", topic, opts);
   opts.compress = false;
   const std::string chunked(20'000, 'A');
-  (void)sender()->sendText(chunked, opts);
+  (void)sender()->sendText(chunked, topic, opts);
 
   ASSERT_TRUE(collector.waitFor(3));
   std::vector<std::string> contents;

@@ -534,12 +534,103 @@ void BaseStreamWriter::onParticipantDisconnected() noexcept {
   }
 }
 
+namespace {
+
+/// Warns once when a blocking writer operation runs on the SDK event thread.
+void warnIfOnCallbackThread(const char* operation) {
+  if (!isOnFfiCallbackThread()) {
+    return;
+  }
+  // Once per process: this is a programming error in the caller, and a writer
+  // is used repeatedly, so a per-call warning would repeat the same advice.
+  static std::once_flag warned;
+  std::call_once(warned, [operation] {
+    LK_LOG_WARN(
+        "{} called on the SDK event thread; this blocks room event delivery until the write completes. "
+        "Write from a separate thread instead.",
+        operation);
+  });
+}
+
+} // namespace
+
 void BaseStreamWriter::throwNotConnected() const { throw DataStreamError(kWriterNotConnected); }
 
 void BaseStreamWriter::applyOpenedInfo(std::int64_t timestamp_ms, const std::string& mime_type) {
   timestamp_ms_ = timestamp_ms;
   mime_type_ = mime_type;
   header_sent_ = true;
+}
+
+std::uint64_t BaseStreamWriter::openStream(std::uint64_t /*participant_handle*/) {
+  // A type deriving from BaseStreamWriter directly has no header fields the
+  // SDK knows how to send. Reached only if such a type sets kind_ itself;
+  // dispatching on kind_ instead would downcast a foreign object.
+  throw DataStreamError("stream writer: unknown stream kind");
+}
+
+std::uint64_t TextStreamWriter::openStream(std::uint64_t participant_handle) {
+  proto::StreamTextOptions options;
+  options.set_topic(topic_);
+  for (const auto& kv : attributes_) {
+    (*options.mutable_attributes())[kv.first] = kv.second;
+  }
+  for (const auto& identity : destination_identities_) {
+    options.add_destination_identities(identity);
+  }
+  options.set_id(stream_id_);
+  if (!reply_to_id_.empty()) {
+    options.set_reply_to_stream_id(reply_to_id_);
+  }
+  for (const auto& id : attached_stream_ids_) {
+    options.add_attached_stream_ids(id);
+  }
+  if (operation_type_ != TextStreamOperationType::Create) {
+    options.set_operation_type(toProto(operation_type_));
+  }
+  if (version_) {
+    options.set_version(*version_);
+  }
+  if (generated_) {
+    options.set_generated(true);
+  }
+  options.set_sender_identity(sender_identity_);
+
+  const auto owned = FfiClient::instance().textStreamOpenAsync(participant_handle, options).get();
+  const std::uint64_t handle = owned.handle().id();
+  TextStreamInfo info = fromProto(owned.info());
+  info.size = total_size_; // Text streams can't transmit a size; keep the local one.
+  info_ = std::move(info);
+  applyOpenedInfo(info_.timestamp, info_.mime_type);
+  return handle;
+}
+
+std::uint64_t ByteStreamWriter::openStream(std::uint64_t participant_handle) {
+  proto::StreamByteOptions options;
+  options.set_topic(topic_);
+  for (const auto& kv : attributes_) {
+    (*options.mutable_attributes())[kv.first] = kv.second;
+  }
+  for (const auto& identity : destination_identities_) {
+    options.add_destination_identities(identity);
+  }
+  options.set_id(stream_id_);
+  if (!byte_name_.empty()) {
+    options.set_name(byte_name_);
+  }
+  if (!mime_type_.empty()) {
+    options.set_mime_type(mime_type_);
+  }
+  if (total_size_) {
+    options.set_total_length(static_cast<std::uint64_t>(*total_size_));
+  }
+  options.set_sender_identity(sender_identity_);
+
+  const auto owned = FfiClient::instance().byteStreamOpenAsync(participant_handle, options).get();
+  const std::uint64_t handle = owned.handle().id();
+  info_ = fromProto(owned.info());
+  applyOpenedInfo(info_.timestamp, info_.mime_type);
+  return handle;
 }
 
 void BaseStreamWriter::openLocked() {
@@ -554,70 +645,7 @@ void BaseStreamWriter::openLocked() {
   }
 
   const std::uint64_t participant_handle = registry_->participantHandle();
-  std::uint64_t handle = 0;
-  if (kind_ == StreamKind::kText) {
-    auto* self = static_cast<TextStreamWriter*>(this);
-    proto::StreamTextOptions options;
-    options.set_topic(topic_);
-    for (const auto& kv : attributes_) {
-      (*options.mutable_attributes())[kv.first] = kv.second;
-    }
-    for (const auto& identity : destination_identities_) {
-      options.add_destination_identities(identity);
-    }
-    options.set_id(stream_id_);
-    if (!reply_to_id_.empty()) {
-      options.set_reply_to_stream_id(reply_to_id_);
-    }
-    for (const auto& id : self->attached_stream_ids_) {
-      options.add_attached_stream_ids(id);
-    }
-    if (self->operation_type_ != TextStreamOperationType::Create) {
-      options.set_operation_type(toProto(self->operation_type_));
-    }
-    if (self->version_) {
-      options.set_version(*self->version_);
-    }
-    if (self->generated_) {
-      options.set_generated(true);
-    }
-    options.set_sender_identity(sender_identity_);
-
-    const auto owned = FfiClient::instance().textStreamOpenAsync(participant_handle, options).get();
-    handle = owned.handle().id();
-    TextStreamInfo info = fromProto(owned.info());
-    info.size = total_size_; // Text streams can't transmit a size; keep the local one.
-    self->info_ = std::move(info);
-    applyOpenedInfo(self->info_.timestamp, self->info_.mime_type);
-  } else if (kind_ == StreamKind::kByte) {
-    auto* self = static_cast<ByteStreamWriter*>(this);
-    proto::StreamByteOptions options;
-    options.set_topic(topic_);
-    for (const auto& kv : attributes_) {
-      (*options.mutable_attributes())[kv.first] = kv.second;
-    }
-    for (const auto& identity : destination_identities_) {
-      options.add_destination_identities(identity);
-    }
-    options.set_id(stream_id_);
-    if (!byte_name_.empty()) {
-      options.set_name(byte_name_);
-    }
-    if (!mime_type_.empty()) {
-      options.set_mime_type(mime_type_);
-    }
-    if (total_size_) {
-      options.set_total_length(static_cast<std::uint64_t>(*total_size_));
-    }
-    options.set_sender_identity(sender_identity_);
-
-    const auto owned = FfiClient::instance().byteStreamOpenAsync(participant_handle, options).get();
-    handle = owned.handle().id();
-    self->info_ = fromProto(owned.info());
-    applyOpenedInfo(self->info_.timestamp, self->info_.mime_type);
-  } else {
-    throw DataStreamError("stream writer: unknown stream kind");
-  }
+  const std::uint64_t handle = openStream(participant_handle);
 
   bool gone = false;
   {
@@ -640,6 +668,7 @@ void BaseStreamWriter::open() {
 }
 
 void BaseStreamWriter::writePayload(const char* data, std::size_t size, const char* closed_message) {
+  warnIfOnCallbackThread("BaseStreamWriter::write");
   const std::scoped_lock<std::mutex> op(op_mutex_);
   if (closed_) {
     const std::scoped_lock<std::mutex> lock(state_mutex_);
@@ -679,14 +708,25 @@ void BaseStreamWriter::closeLocked(const std::string& reason, const std::map<std
     throwNotConnected();
   }
   const std::optional<std::string> close_reason = reason.empty() ? std::nullopt : std::optional<std::string>(reason);
-  if (kind_ == StreamKind::kText) {
-    FfiClient::instance().textStreamCloseAsync(handle, close_reason, attributes).get();
-  } else {
-    FfiClient::instance().byteStreamCloseAsync(handle, close_reason, attributes).get();
+
+  // Submitting the request is what hands the handle to the SDK core, and
+  // takeHandle() has already cleared our copy. If submission throws, the core
+  // never took it and nothing else will release it, so drop it here. Once
+  // submission succeeds the core owns it, and an error reported through get()
+  // must not drop it again.
+  std::future<void> closing;
+  try {
+    closing = kind_ == StreamKind::kText ? FfiClient::instance().textStreamCloseAsync(handle, close_reason, attributes)
+                                         : FfiClient::instance().byteStreamCloseAsync(handle, close_reason, attributes);
+  } catch (...) {
+    (void)dropFfiHandle(handle);
+    throw;
   }
+  closing.get();
 }
 
 void BaseStreamWriter::close(const std::string& reason, const std::map<std::string, std::string>& attributes) {
+  warnIfOnCallbackThread("BaseStreamWriter::close");
   // Taking op_mutex_ orders the close after any in-flight write.
   const std::scoped_lock<std::mutex> op(op_mutex_);
   {
@@ -729,10 +769,10 @@ TextStreamWriter::TextStreamWriter(LocalParticipant& local_participant, const st
   }
 }
 
-TextStreamWriter::TextStreamWriter(FactoryTag /*tag*/, LocalParticipant& local_participant,
+TextStreamWriter::TextStreamWriter(FactoryTag /*tag*/, LocalParticipant& local_participant, const std::string& topic,
                                    const StreamTextOptions& options)
-    : BaseStreamWriter(local_participant, options.topic, options.attributes, options.stream_id.value_or(""),
-                       std::nullopt, /*mime_type=*/"text/plain", options.destination_identities,
+    : BaseStreamWriter(local_participant, topic, options.attributes, options.stream_id.value_or(""), std::nullopt,
+                       /*mime_type=*/"text/plain", options.destination_identities,
                        options.sender_identity.value_or("")),
       attached_stream_ids_(options.attached_stream_ids),
       operation_type_(options.operation_type),
@@ -765,9 +805,9 @@ ByteStreamWriter::ByteStreamWriter(LocalParticipant& local_participant, const st
   info_.name = name;
 }
 
-ByteStreamWriter::ByteStreamWriter(FactoryTag /*tag*/, LocalParticipant& local_participant,
+ByteStreamWriter::ByteStreamWriter(FactoryTag /*tag*/, LocalParticipant& local_participant, const std::string& topic,
                                    const StreamByteOptions& options)
-    : BaseStreamWriter(local_participant, options.topic, options.attributes, options.stream_id.value_or(""),
+    : BaseStreamWriter(local_participant, topic, options.attributes, options.stream_id.value_or(""),
                        options.total_length
                            ? std::optional<std::size_t>(static_cast<std::size_t>(*options.total_length))
                            : std::nullopt,
