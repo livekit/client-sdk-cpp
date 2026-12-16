@@ -96,6 +96,9 @@ struct StreamTextOptions {
   TextStreamOperationType operation_type = TextStreamOperationType::Create;
 
   /// Version of the message this stream creates or updates, if any.
+  ///
+  /// Leaving this unset is equivalent to sending 0: the SDK core normalizes an
+  /// absent version, so receivers see TextStreamInfo::version == 0 either way.
   std::optional<std::int32_t> version;
 
   /// Whether the text was generated, for example by an agent transcribing a
@@ -183,8 +186,13 @@ struct TextStreamInfo : BaseStreamInfo {
   std::optional<std::string> reply_to_stream_id;
   /// Operation this stream performs (new message, edit, deletion, reaction).
   TextStreamOperationType operation_type = TextStreamOperationType::Create;
-  /// Version of the message this stream creates or updates, if the sender set one.
-  std::optional<std::int32_t> version;
+  /// Version of the message this stream creates or updates.
+  ///
+  /// Normalized: a sender that set no version is reported as 0, which is also
+  /// the default. The transport cannot distinguish "unset" from an explicit
+  /// 0 — the SDK core defaults an absent version to 0 before it reaches the
+  /// wire — so this is a plain value rather than an optional.
+  std::int32_t version = 0;
   /// Whether the text was generated, for example by an agent transcribing a
   /// participant's speech.
   bool generated = false;

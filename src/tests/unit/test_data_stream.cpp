@@ -324,7 +324,7 @@ TEST(DataStreamConversionTest, TextInfoFromProto) {
   EXPECT_EQ(*out.size, 10u);
   EXPECT_FALSE(out.reply_to_stream_id.has_value());
   EXPECT_EQ(out.operation_type, TextStreamOperationType::Create);
-  EXPECT_FALSE(out.version.has_value());
+  EXPECT_EQ(out.version, 0) << "an unset version normalizes to 0";
   EXPECT_FALSE(out.generated);
 
   in.set_operation_type(proto::TextStreamInfo::REACTION);
@@ -332,8 +332,7 @@ TEST(DataStreamConversionTest, TextInfoFromProto) {
   in.set_generated(true);
   out = fromProto(in);
   EXPECT_EQ(out.operation_type, TextStreamOperationType::Reaction);
-  ASSERT_TRUE(out.version.has_value());
-  EXPECT_EQ(*out.version, 7);
+  EXPECT_EQ(out.version, 7);
   EXPECT_TRUE(out.generated);
 }
 
@@ -377,6 +376,22 @@ TEST(DataStreamSendTest, SendsThrowWhenNotInitialized) {
   EXPECT_THROW((void)participant.sendText("hi", text_options), DataStreamError);
   EXPECT_THROW((void)participant.sendBytes({1, 2}, byte_options), DataStreamError);
   EXPECT_THROW((void)participant.sendFile("/tmp/does-not-matter", byte_options), DataStreamError);
+}
+
+// A cancelled send must still reach callers that catch the documented
+// DataStreamError, so the typed cancellation error has to stay a
+// std::runtime_error for the translation in the send methods to pick it up.
+TEST(DataStreamSendTest, AsyncCancelledErrorIsARuntimeError) {
+  static_assert(std::is_base_of_v<std::runtime_error, AsyncCancelledError>);
+  const AsyncCancelledError cancelled("Async operation cancelled");
+  EXPECT_STREQ(cancelled.what(), "Async operation cancelled");
+  try {
+    throw cancelled;
+  } catch (const std::runtime_error& e) {
+    EXPECT_STREQ(e.what(), "Async operation cancelled");
+  } catch (...) {
+    ADD_FAILURE() << "AsyncCancelledError must be catchable as std::runtime_error";
+  }
 }
 
 TEST(DataStreamSendTest, FfiHelpersThrowWhenNotInitialized) {

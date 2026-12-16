@@ -54,8 +54,7 @@ TEST_F(DataStreamTextHeaderTest, RemoteHeaderFieldsSurfaceOnInfo) {
   for (const auto& s : collector.streams()) {
     EXPECT_FALSE(s.errored) << s.error;
     EXPECT_EQ(s.info.operation_type, TextStreamOperationType::Update);
-    ASSERT_TRUE(s.info.version.has_value());
-    EXPECT_EQ(*s.info.version, 3);
+    EXPECT_EQ(s.info.version, 3);
     EXPECT_TRUE(s.info.generated);
     ASSERT_TRUE(s.info.reply_to_stream_id.has_value());
     EXPECT_EQ(*s.info.reply_to_stream_id, "original");
@@ -81,8 +80,7 @@ TEST_F(DataStreamTextHeaderTest, LocalHeaderFieldsAreSent) {
   for (const auto& s : collector.streams()) {
     EXPECT_FALSE(s.errored) << s.error;
     EXPECT_EQ(s.info.operation_type, TextStreamOperationType::Reaction);
-    ASSERT_TRUE(s.info.version.has_value());
-    EXPECT_EQ(*s.info.version, 5);
+    EXPECT_EQ(s.info.version, 5);
     EXPECT_TRUE(s.info.generated);
   }
   const auto headers = sniffer.headers(topic);
@@ -94,7 +92,7 @@ TEST_F(DataStreamTextHeaderTest, LocalHeaderFieldsAreSent) {
   }
 }
 
-TEST_F(DataStreamTextHeaderTest, DefaultsAreCreateUnversionedNotGenerated) {
+TEST_F(DataStreamTextHeaderTest, DefaultsAreCreateVersionZeroNotGenerated) {
   const auto topic = uniqueTopic("hdr_default");
   TextStreamCollector collector;
   collector.registerOn(receiverRoom(), topic);
@@ -106,6 +104,9 @@ TEST_F(DataStreamTextHeaderTest, DefaultsAreCreateUnversionedNotGenerated) {
   ASSERT_TRUE(collector.waitFor(1));
   const auto s = collector.only();
   EXPECT_EQ(s.info.operation_type, TextStreamOperationType::Create);
+  // An unset version arrives as the normalized 0, not as an absent value: the
+  // core defaults it before the FFI, which always sets the field.
+  EXPECT_EQ(s.info.version, 0);
   EXPECT_FALSE(s.info.generated);
 }
 

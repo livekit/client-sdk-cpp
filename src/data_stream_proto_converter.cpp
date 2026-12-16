@@ -128,9 +128,9 @@ TextStreamInfo fromProto(const proto::TextStreamInfo& in) {
     out.reply_to_stream_id = in.reply_to_stream_id();
   }
   out.operation_type = fromProto(in.operation_type());
-  if (in.has_version()) {
-    out.version = in.version();
-  }
+  // The core normalizes an absent version to 0 and the FFI always sets the
+  // field, so there is no absence to preserve here.
+  out.version = in.version();
   out.generated = in.generated();
   return out;
 }

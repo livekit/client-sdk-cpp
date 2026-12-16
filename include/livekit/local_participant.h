@@ -101,6 +101,10 @@ public:
   /// compressed (unless @c options.compress is false). Receivers get the
   /// message through Room::registerTextStreamHandler() on @c options.topic.
   ///
+  /// @note Blocks the calling thread. Do not call this from a stream handler
+  ///       or a RoomDelegate callback: those run on the SDK's event thread,
+  ///       and blocking it stalls room event delivery until the send
+  ///       completes. Hand the work to another thread instead.
   /// @param text    UTF-8 text to send.
   /// @param options Topic (required), destinations, attributes, and so on.
   /// @return Metadata of the sent stream, including its stream id.
@@ -115,6 +119,10 @@ public:
   /// compressed (unless @c options.compress is false). Receivers get the data
   /// through Room::registerByteStreamHandler() on @c options.topic.
   ///
+  /// @note Blocks the calling thread. Do not call this from a stream handler
+  ///       or a RoomDelegate callback: those run on the SDK's event thread,
+  ///       and blocking it stalls room event delivery until the send
+  ///       completes. Hand the work to another thread instead.
   /// @param data    Bytes to send.
   /// @param options Topic (required), name, MIME type, destinations, and so on.
   /// @return Metadata of the sent stream, including its stream id.
@@ -131,6 +139,10 @@ public:
   /// Consider setting @c options.compress to false for files that are
   /// already compressed, such as images.
   ///
+  /// @note Blocks the calling thread. Do not call this from a stream handler
+  ///       or a RoomDelegate callback: those run on the SDK's event thread,
+  ///       and blocking it stalls room event delivery until the send
+  ///       completes. Hand the work to another thread instead.
   /// @param path    Path of the file to send (UTF-8).
   /// @param options Topic (required), name, MIME type, destinations, and so on.
   /// @return Metadata of the sent stream, including its stream id.
@@ -360,6 +372,10 @@ private:
   /// Set once the room disconnects. Guarded by an atomic rather than
   /// Room::lock_ so send paths never need the room lock.
   std::atomic<bool> disconnected_{false};
+
+  /// Whether a blocking send from the SDK event thread has already been
+  /// warned about, so the warning is logged once rather than per send.
+  mutable std::atomic<bool> warned_callback_thread_{false};
 
   // Shared state for RPC invocation tracking. Using shared_ptr so the state
   // can outlive the LocalParticipant if there are in-flight invocations when

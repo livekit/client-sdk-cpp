@@ -100,19 +100,56 @@ std::uint64_t LocalParticipant::dataStreamHandle(const char* operation) const {
   if (handle_id == 0) {
     throw DataStreamError(std::string("LocalParticipant::") + operation + ": invalid FFI handle");
   }
+  // These sends block until the FFI reports completion. Calling one from a
+  // stream handler or RoomDelegate callback ties up an event-delivery thread
+  // for the whole send, stalling room event processing. Warn once, as the
+  // reader path does.
+  if (!warned_callback_thread_.load(std::memory_order_relaxed) && isOnFfiCallbackThread()) {
+    warned_callback_thread_.store(true, std::memory_order_relaxed);
+    LK_LOG_WARN(
+        "LocalParticipant::{} called on the SDK event thread; this blocks room event delivery "
+        "until the send completes. Send from a separate thread instead.",
+        operation);
+  }
   return static_cast<std::uint64_t>(handle_id);
 }
 
+namespace {
+
+/// Runs a one-shot data stream send, reporting every expected failure as
+/// DataStreamError.
+///
+/// Only the send callbacks raise DataStreamError on their own. Cancellation
+/// (AsyncCancelledError, raised when the SDK shuts down with a send in flight)
+/// and synchronous FFI request failures would otherwise escape as plain
+/// std::runtime_error, past callers catching the documented type.
+template <typename Fn>
+auto sendOrThrowDataStreamError(const char* operation, Fn&& fn) -> decltype(fn()) {
+  try {
+    return fn();
+  } catch (const DataStreamError&) {
+    throw;
+  } catch (const std::exception& e) {
+    throw DataStreamError(std::string("LocalParticipant::") + operation + ": " + e.what());
+  }
+}
+
+} // namespace
+
 TextStreamInfo LocalParticipant::sendText(const std::string& text, const StreamTextOptions& options) {
   const auto handle_id = dataStreamHandle("sendText");
-  auto fut = FfiClient::instance().sendTextAsync(handle_id, text, toProto(options));
-  return fromProto(fut.get());
+  return sendOrThrowDataStreamError("sendText", [&] {
+    auto fut = FfiClient::instance().sendTextAsync(handle_id, text, toProto(options));
+    return fromProto(fut.get());
+  });
 }
 
 ByteStreamInfo LocalParticipant::sendBytes(const std::vector<std::uint8_t>& data, const StreamByteOptions& options) {
   const auto handle_id = dataStreamHandle("sendBytes");
-  auto fut = FfiClient::instance().sendBytesAsync(handle_id, data, toProto(options));
-  return fromProto(fut.get());
+  return sendOrThrowDataStreamError("sendBytes", [&] {
+    auto fut = FfiClient::instance().sendBytesAsync(handle_id, data, toProto(options));
+    return fromProto(fut.get());
+  });
 }
 
 ByteStreamInfo LocalParticipant::sendFile(const std::string& path, const StreamByteOptions& options) {
@@ -126,10 +163,17 @@ ByteStreamInfo LocalParticipant::sendFile(const std::string& path, const StreamB
 #else
     const auto slash = path.find_last_of('/');
 #endif
-    proto_options.set_name(slash == std::string::npos ? path : path.substr(slash + 1));
+    auto basename = slash == std::string::npos ? path : path.substr(slash + 1);
+    // A trailing separator leaves nothing to name the stream; let the SDK
+    // default apply rather than sending an empty name.
+    if (!basename.empty()) {
+      proto_options.set_name(std::move(basename));
+    }
   }
-  auto fut = FfiClient::instance().sendFileAsync(handle_id, path, proto_options);
-  return fromProto(fut.get());
+  return sendOrThrowDataStreamError("sendFile", [&] {
+    auto fut = FfiClient::instance().sendFileAsync(handle_id, path, proto_options);
+    return fromProto(fut.get());
+  });
 }
 
 void LocalParticipant::publishDtmf(int code, const std::string& digit) {
