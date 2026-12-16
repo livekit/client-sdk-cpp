@@ -386,7 +386,7 @@ jobs:
            inputs.run_stress_tests ||
            (matrix.name == 'ubuntu-24.04-x64' && inputs.build_type == 'release'))
         id: livekit_server
-        uses: livekit/dev-server-action@5d4d5337a875e2d1afd37bed03c601d159dab002 # v1.1.1
+        uses: livekit/dev-server-action@4db7c8a7a98cc5d600f65652bf1a45bbeb6440b2 # v1.1.2
         with:
           github-token: ${{ github.token }}
           version: v1.13.3
@@ -418,7 +418,8 @@ jobs:
               --repo livekit/livekit-cli \
               --pattern "*_windows_amd64.zip" \
               --output "$RUNNER_TEMP/lk.zip"
-            unzip -o "$RUNNER_TEMP/lk.zip" -d "$install_dir"
+            # Git Bash may lack unzip; use the ZIP-capable tar shipped with Windows.
+            "$SYSTEMROOT/System32/tar.exe" -xf "$RUNNER_TEMP/lk.zip" -C "$install_dir"
             # GITHUB_PATH updates apply to subsequent steps only; export PATH here
             # so lk --version in this step succeeds.
             echo "$install_dir" >> "$GITHUB_PATH"
@@ -664,7 +665,7 @@ jobs:
       - name: Start livekit-server
         if: inputs.integration_repeat > 0
         id: livekit_server
-        uses: livekit/dev-server-action@5d4d5337a875e2d1afd37bed03c601d159dab002 # v1.1.1
+        uses: livekit/dev-server-action@4db7c8a7a98cc5d600f65652bf1a45bbeb6440b2 # v1.1.2
         with:
           github-token: ${{ github.token }}
           version: v1.13.3
