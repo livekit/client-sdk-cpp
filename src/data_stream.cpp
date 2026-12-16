@@ -23,6 +23,7 @@
 #include <mutex>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 
 #include "ffi_client.h"
 #include "livekit/local_participant.h"
@@ -148,7 +149,7 @@ public:
   /// Pops the next chunk into @p out. Returns false at the end of the stream.
   /// Throws DataStreamError once the queue is drained if the stream failed.
   template <typename Info>
-  bool next(Chunk& out, Info& info, const char* reader_name) {
+  bool next(Chunk& out, Info& info, std::string_view reader_name) {
     std::unique_lock<std::mutex> lock(mutex_);
     if (!closed_ && !ended_ && queue_.empty() && !warned_ffi_thread_ && isOnFfiCallbackThread()) {
       warned_ffi_thread_ = true;

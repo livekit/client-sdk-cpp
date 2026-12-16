@@ -18,6 +18,7 @@
 
 #include <iterator>
 
+#include "common_proto_converter.h"
 #include "data_stream_proto_converter.h"
 #include "ffi.pb.h"
 #include "ffi_client.h"
@@ -52,6 +53,8 @@ using proto::FfiRequest;
 using proto::FfiResponse;
 
 namespace {
+
+constexpr char kDisconnectedWhileReceiving[] = "Disconnected while receiving";
 
 std::shared_ptr<LocalTrackPublication> localTrackPublication(const std::shared_ptr<Track>& track) {
   if (!track) {
@@ -88,16 +91,6 @@ void readyForRoomEvent(std::uint64_t room_handle) {
   if (!resp.has_ready_for_room_event()) {
     throw std::runtime_error("FfiResponse missing ready_for_room_event");
   }
-}
-
-constexpr char kDisconnectedWhileReceiving[] = "Disconnected while receiving";
-
-std::map<std::string, std::string> toStdMap(const google::protobuf::Map<std::string, std::string>& in) {
-  std::map<std::string, std::string> out;
-  for (const auto& kv : in) {
-    out.emplace(kv.first, kv.second);
-  }
-  return out;
 }
 
 } // namespace
@@ -506,11 +499,16 @@ void Room::onEvent(const FfiEvent& event) {
   }
 
   // Incoming data stream chunks / end-of-stream for readers this room owns.
+  // These are top-level FfiEvent cases rather than RoomEvents, so they cannot
+  // live in the RoomEvent switch below. They are also the highest-frequency
+  // events by far - one per chunk - so matching them first keeps the common
+  // case off the rest of the dispatch.
   if (dispatchStreamReaderEvent(event)) {
+    // Claimed: the event was a reader event, handled or deliberately dropped.
     return;
   }
 
-  // First, handle RPC method invocations (not part of RoomEvent).
+  // RPC method invocations (not part of RoomEvent).
   if (event.message_case() == FfiEvent::kRpcMethodInvocation) {
     const auto& rpc = event.rpc_method_invocation();
 

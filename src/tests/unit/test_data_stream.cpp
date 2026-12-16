@@ -22,6 +22,7 @@
 #include <thread>
 #include <type_traits>
 
+#include "common_proto_converter.h"
 #include "data_stream_proto_converter.h"
 #include "ffi_client.h"
 
@@ -49,17 +50,26 @@ using Access = DataStreamReaderTestAccess;
 
 namespace {
 
-// The proto is built inside liblivekit, which carries its own protobuf copy
-// with a different hash seed; iterate instead of using Map::at() / find().
+// Same conversion the SDK uses; see toStdMap for why it iterates.
 std::map<std::string, std::string> attrs(const google::protobuf::Map<std::string, std::string>& in) {
-  std::map<std::string, std::string> out;
-  for (const auto& kv : in) {
-    out.emplace(kv.first, kv.second);
-  }
-  return out;
+  return toStdMap(in);
 }
 
 } // namespace
+
+TEST(CommonProtoConverterTest, ToStdMapCopiesEveryEntry) {
+  google::protobuf::Map<std::string, std::string> in;
+  EXPECT_TRUE(toStdMap(in).empty());
+
+  in["b"] = "2";
+  in["a"] = "1";
+  in[""] = "empty-key";
+  const auto out = toStdMap(in);
+  ASSERT_EQ(out.size(), 3u);
+  EXPECT_EQ(out.at("a"), "1");
+  EXPECT_EQ(out.at("b"), "2");
+  EXPECT_EQ(out.at(""), "empty-key");
+}
 
 TEST(DataStreamTest, TextStreamReaderConstructAndInfo) {
   TextStreamInfo info;
