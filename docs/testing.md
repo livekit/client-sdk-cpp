@@ -67,17 +67,18 @@ livekit-server --dev
 
 ### Data track dynacast
 
-The dynacast test needs a Rust core with `NO_SUBSCRIBERS` and a server that
-sends data track demand updates. The current release pins lack this support.
-With compatible builds, run the test from the repository root.
+The dynacast test needs a server that sends data track demand updates. Start
+that server with `enable_data_tracks: true`. The test
+enables `RoomOptions::dynacast` for the publisher and checks that
+`LocalDataTrack::hasSubscribers()` follows subscription changes. It also
+checks that `tryPush()` succeeds while sending is paused and that subscribers
+receive fresh frames after sending resumes.
 
 ```bash
 source scripts/set-test-tokens.sh
 LIVEKIT_TEST_DATA_TRACK_DYNACAST=1 ./build-debug/bin/livekit_integration_tests \
   --gtest_filter=DataTrackE2ETest.DynacastPausesAndResumesDataTrack
 ```
-
-The test fails if the publisher never reports `NO_SUBSCRIBERS`.
 
 ## Environment variables
 
