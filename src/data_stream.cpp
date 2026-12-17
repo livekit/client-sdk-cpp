@@ -17,7 +17,6 @@
 #include "livekit/data_stream.h"
 
 #include <algorithm>
-#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -34,6 +33,12 @@
 namespace livekit {
 
 namespace {
+
+void validateReaderState(const void* state, std::string_view reader_name) {
+  if (state == nullptr) {
+    throw DataStreamError(std::string(reader_name) + " used after its state was released");
+  }
+}
 
 std::string generateRandomId(std::size_t bytes = 16) {
   static thread_local std::mt19937_64 rng{std::random_device{}()};
@@ -209,18 +214,18 @@ TextStreamReader::TextStreamReader(TextStreamInfo info) : info_(std::move(info))
 TextStreamReader::~TextStreamReader() = default;
 
 void TextStreamReader::onChunkReceived(std::string text) {
-  assert(impl_ && "TextStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "TextStreamReader");
   impl_->push(std::move(text));
 }
 
 void TextStreamReader::onStreamEnded(const std::map<std::string, std::string>& attributes,
                                      std::optional<std::string> error) {
-  assert(impl_ && "TextStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "TextStreamReader");
   impl_->end(attributes, std::move(error));
 }
 
 bool TextStreamReader::readNext(std::string& out) {
-  assert(impl_ && "TextStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "TextStreamReader");
   return impl_->next(out, info_, "TextStreamReader");
 }
 
@@ -234,7 +239,7 @@ std::string TextStreamReader::readAll() {
 }
 
 void TextStreamReader::close() {
-  assert(impl_ && "TextStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "TextStreamReader");
   impl_->close();
 }
 
@@ -243,18 +248,18 @@ ByteStreamReader::ByteStreamReader(ByteStreamInfo info) : info_(std::move(info))
 ByteStreamReader::~ByteStreamReader() = default;
 
 void ByteStreamReader::onChunkReceived(std::vector<std::uint8_t> bytes) {
-  assert(impl_ && "ByteStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "ByteStreamReader");
   impl_->push(std::move(bytes));
 }
 
 void ByteStreamReader::onStreamEnded(const std::map<std::string, std::string>& attributes,
                                      std::optional<std::string> error) {
-  assert(impl_ && "ByteStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "ByteStreamReader");
   impl_->end(attributes, std::move(error));
 }
 
 bool ByteStreamReader::readNext(std::vector<std::uint8_t>& out) {
-  assert(impl_ && "ByteStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "ByteStreamReader");
   return impl_->next(out, info_, "ByteStreamReader");
 }
 
@@ -268,7 +273,7 @@ std::vector<std::uint8_t> ByteStreamReader::readAll() {
 }
 
 void ByteStreamReader::close() {
-  assert(impl_ && "ByteStreamReader used after its state was released");
+  validateReaderState(impl_.get(), "ByteStreamReader");
   impl_->close();
 }
 

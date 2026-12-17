@@ -1325,14 +1325,22 @@ void Room::onEvent(const FfiEvent& event) {
           }
           break;
         }
-        case proto::RoomEvent::kChatMessage:
-        // Deprecated event, do nothing.
+        case proto::RoomEvent::kChatMessage: {
+          static std::once_flag warned;
+          std::call_once(warned,
+                         [] { LK_LOG_WARN("Ignoring deprecated chat message event; use text streams instead"); });
+          break;
+        }
         case proto::RoomEvent::kStreamHeaderReceived:
         case proto::RoomEvent::kStreamChunkReceived:
         case proto::RoomEvent::kStreamTrailerReceived: {
           // Low-level packet events. Every stream is also delivered as a
           // text/byte_stream_opened event with an owned reader, which is what
           // the SDK consumes; handling these too would duplicate streams.
+          static std::once_flag logged;
+          std::call_once(logged, [] {
+            LK_LOG_DEBUG("Ignoring raw data stream packet events; streams are delivered through owned readers");
+          });
           break;
         }
         case proto::RoomEvent::kDataChannelLowThresholdChanged: {
