@@ -302,7 +302,6 @@ ByteStreamReader::ByteStreamReader(ByteStreamInfo info) : info_(std::move(info))
 
 ByteStreamReader::~ByteStreamReader() {
   if (!impl_) {
-    LK_LOG_ERROR("ByteStreamReader destroyed after its state was released");
     return;
   }
   // Nobody consumed the stream: release it so the SDK core stops buffering.
