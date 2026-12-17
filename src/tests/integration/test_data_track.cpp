@@ -137,12 +137,6 @@ void requirePushSuccess(const Result<void, LocalDataTrackTryPushError>& result, 
   }
 }
 
-void requirePushWhileSubscribed(const Result<void, LocalDataTrackTryPushError>& result) {
-  if (!result && result.error().code != LocalDataTrackTryPushErrorCode::NO_SUBSCRIBERS) {
-    requirePushSuccess(result, "Failed to push data frame");
-  }
-}
-
 class DataTrackPublishedDelegate : public RoomDelegate {
 public:
   void onDataTrackPublished(Room&, const DataTrackPublishedEvent& event) override {
@@ -340,7 +334,7 @@ TEST_P(DataTrackTransportTest, PublishesAndReceivesFramesEndToEnd) {
     DataTrackFrame frame;
     frame.payload.assign(payload_len, kTransportPayloadValue);
     while (keep_publishing.load()) {
-      requirePushWhileSubscribed(local_track->tryPush(frame));
+      requirePushSuccess(local_track->tryPush(frame), "Failed to push data frame");
       std::this_thread::sleep_for(50ms);
     }
   });
@@ -412,7 +406,7 @@ TEST_F(DataTrackE2ETest, ReceivesFramesWithCustomPipelineOptionsEndToEnd) {
     DataTrackFrame frame;
     frame.payload.assign(payload_len, kTransportPayloadValue);
     while (keep_publishing.load()) {
-      requirePushWhileSubscribed(local_track->tryPush(frame));
+      requirePushSuccess(local_track->tryPush(frame), "Failed to push data frame");
       std::this_thread::sleep_for(50ms);
     }
   });
@@ -754,6 +748,7 @@ static void exerciseDataTrackResubscribe(bool expect_dynacast) {
 
   DataTrackPublishedDelegate subscriber_delegate;
   std::vector<TestRoomConnectionOptions> room_configs(2);
+  room_configs[0].room_options.dynacast = expect_dynacast;
   room_configs[1].delegate = &subscriber_delegate;
 
   auto rooms = testRooms(room_configs);
@@ -766,19 +761,14 @@ static void exerciseDataTrackResubscribe(bool expect_dynacast) {
   for (const std::uint8_t marker : {std::uint8_t{0xFA}, std::uint8_t{0xFB}}) {
     SCOPED_TRACE(static_cast<int>(marker));
     const std::vector<std::uint8_t> payload(64, marker);
-    if (expect_dynacast) {
-      ASSERT_TRUE(waitForCondition(
-          [&]() {
-            const auto result = local_track->tryPush(std::vector<std::uint8_t>{0});
-            if (!result && result.error().code == LocalDataTrackTryPushErrorCode::NO_SUBSCRIBERS) {
-              return true;
-            }
-            requirePushSuccess(result, "Unexpected error while waiting for dynacast to pause");
-            return false;
-          },
-          5s, 50ms))
-          << "The publisher did not report NO_SUBSCRIBERS";
+    if (expect_dynacast && marker == 0xFB) {
+      // The server can delay the demand update after the last subscriber leaves.
+      ASSERT_TRUE(waitForCondition([&]() { return !local_track->hasSubscribers(); }, kTrackWaitTimeout))
+          << "The publisher did not observe zero subscribers";
       EXPECT_TRUE(local_track->isPublished());
+      requirePushSuccess(local_track->tryPush(std::vector<std::uint8_t>{0}), "Failed to push while paused");
+    } else if (!expect_dynacast) {
+      EXPECT_TRUE(local_track->hasSubscribers());
     }
 
     const auto subscribe_result = remote_track->subscribe();
@@ -786,6 +776,8 @@ static void exerciseDataTrackResubscribe(bool expect_dynacast) {
       FAIL() << describeDataTrackError(subscribe_result.error());
     }
     const auto& subscription = subscribe_result.value();
+    ASSERT_TRUE(waitForCondition([&]() { return local_track->hasSubscribers(); }, 5s))
+        << "The publisher did not observe subscriber demand";
     auto reader = std::async(std::launch::async, [&]() {
       DataTrackFrame frame;
       if (!subscription->read(frame)) {
@@ -801,7 +793,7 @@ static void exerciseDataTrackResubscribe(bool expect_dynacast) {
             return true;
           }
           const auto result = local_track->tryPush(payload.data(), payload.size());
-          if (!result && result.error().code != LocalDataTrackTryPushErrorCode::NO_SUBSCRIBERS) {
+          if (!result) {
             push_error = describeDataTrackError(result.error());
           }
           return !push_error.empty();
@@ -824,8 +816,7 @@ TEST_F(DataTrackE2ETest, CanResubscribeToRemoteDataTrack) { exerciseDataTrackRes
 TEST_F(DataTrackE2ETest, DynacastPausesAndResumesDataTrack) {
   const char* enabled = std::getenv("LIVEKIT_TEST_DATA_TRACK_DYNACAST");
   if (enabled == nullptr || std::string_view(enabled) != "1") {
-    GTEST_SKIP()
-        << "Set LIVEKIT_TEST_DATA_TRACK_DYNACAST=1 with a Rust core and server that support data track dynacast";
+    GTEST_SKIP() << "Set LIVEKIT_TEST_DATA_TRACK_DYNACAST=1 with a server that supports data track dynacast";
   }
   exerciseDataTrackResubscribe(true);
 }

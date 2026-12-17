@@ -549,15 +549,9 @@ void runDataTrackCycle(const RoomCredentials& credentials) {
 
   livekit::DataTrackFrame frame;
   frame.payload.assign(256, 0xFA);
-  const auto deadline = std::chrono::steady_clock::now() + 5s;
   for (int frame_index = 0; frame_index < kFramesPerCycle; ++frame_index) {
     frame.user_timestamp = static_cast<std::uint64_t>(frame_index);
-    auto result = track->tryPush(frame);
-    while (!result && result.error().code == livekit::LocalDataTrackTryPushErrorCode::NO_SUBSCRIBERS &&
-           std::chrono::steady_clock::now() < deadline) {
-      std::this_thread::sleep_for(10ms);
-      result = track->tryPush(frame);
-    }
+    const auto result = track->tryPush(frame);
     if (!result) {
       throw std::runtime_error("failed to push local data track frame: " + result.error().message);
     }
