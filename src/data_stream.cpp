@@ -507,8 +507,7 @@ void warnIfOnCallbackThread(const char* operation) {
   if (!isOnFfiCallbackThread()) {
     return;
   }
-  // Once per process: this is a programming error in the caller, and a writer
-  // is used repeatedly, so a per-call warning would repeat the same advice.
+  // Warn once per process, not once per write.
   static std::once_flag warned;
   std::call_once(warned, [operation] {
     LK_LOG_WARN(
@@ -522,12 +521,7 @@ void warnIfOnCallbackThread(const char* operation) {
 
 namespace {
 
-/// Runs a writer operation, reporting every expected failure as
-/// DataStreamError.
-///
-/// Only the FFI callbacks raise DataStreamError on their own. A request that
-/// fails to reach the SDK core throws std::runtime_error out of sendRequest(),
-/// which would otherwise escape past callers catching the documented type.
+/// Convert FFI request and callback failures to DataStreamError.
 template <typename Fn>
 void writerOpOrThrowDataStreamError(Fn&& fn) {
   try {
@@ -550,9 +544,7 @@ void BaseStreamWriter::applyOpenedInfo(std::int64_t timestamp_ms, const std::str
 }
 
 std::uint64_t BaseStreamWriter::openStream(std::uint64_t /*participant_handle*/) {
-  // A type deriving from BaseStreamWriter directly has no header fields the
-  // SDK knows how to send. Reached only if such a type sets kind_ itself;
-  // dispatching on kind_ instead would downcast a foreign object.
+  // Subclasses must supply stream-specific options.
   throw DataStreamError("stream writer: unknown stream kind");
 }
 
@@ -569,16 +561,16 @@ std::uint64_t TextStreamWriter::openStream(std::uint64_t participant_handle) {
   if (!reply_to_id_.empty()) {
     options.set_reply_to_stream_id(reply_to_id_);
   }
-  for (const auto& id : attached_stream_ids_) {
+  for (const auto& id : info_.attachments) {
     options.add_attached_stream_ids(id);
   }
-  if (operation_type_ != TextStreamOperationType::Create) {
-    options.set_operation_type(toProto(operation_type_));
+  if (info_.operation_type != TextStreamOperationType::Create) {
+    options.set_operation_type(toProto(info_.operation_type));
   }
-  if (version_ != 0) {
-    options.set_version(version_);
+  if (info_.version != 0) {
+    options.set_version(info_.version);
   }
-  if (generated_) {
+  if (info_.generated) {
     options.set_generated(true);
   }
   options.set_sender_identity(sender_identity_);
@@ -690,9 +682,7 @@ void BaseStreamWriter::writePayload(const char* data, std::size_t size, std::str
 }
 
 void BaseStreamWriter::closeLocked(const std::string& reason, const std::map<std::string, std::string>& attributes) {
-  // Opening is lazy, so a writer closed without a write has no stream yet.
-  // Open it here, so receivers still see the stream and its close attributes
-  // rather than nothing at all.
+  // Open an unused writer so receivers get the stream and final attributes.
   openLocked();
   // close consumes the handle; it must not be dropped afterwards.
   const std::uint64_t handle = takeHandle();
@@ -701,11 +691,8 @@ void BaseStreamWriter::closeLocked(const std::string& reason, const std::map<std
   }
   const std::optional<std::string> close_reason = reason.empty() ? std::nullopt : std::optional<std::string>(reason);
 
-  // Submitting the request is what hands the handle to the SDK core, and
-  // takeHandle() has already cleared our copy. If submission throws, the core
-  // never took it and nothing else will release it, so drop it here. Once
-  // submission succeeds the core owns it, and an error reported through get()
-  // must not drop it again.
+  // Submission transfers ownership to the core. Drop the handle if submission
+  // throws, but not if get() reports an error after the transfer.
   std::future<void> closing;
   try {
     closing = kind_ == StreamKind::kText ? FfiClient::instance().textStreamCloseAsync(handle, close_reason, attributes)
@@ -765,19 +752,15 @@ TextStreamWriter::TextStreamWriter(FactoryTag /*tag*/, LocalParticipant& local_p
                                    const StreamTextOptions& options)
     : BaseStreamWriter(local_participant, topic, options.attributes, options.stream_id.value_or(""), std::nullopt,
                        /*mime_type=*/"text/plain", options.destination_identities,
-                       options.sender_identity.value_or("")),
-      attached_stream_ids_(options.attached_stream_ids),
-      operation_type_(options.operation_type),
-      version_(options.version),
-      generated_(options.generated) {
+                       options.sender_identity.value_or("")) {
   kind_ = StreamKind::kText;
   reply_to_id_ = options.reply_to_stream_id.value_or("");
   fillBaseInfo(info_, stream_id_, mime_type_, topic_, timestamp_ms_, total_size_, attributes_);
   info_.reply_to_stream_id = options.reply_to_stream_id;
-  info_.attachments = attached_stream_ids_;
-  info_.operation_type = operation_type_;
-  info_.version = version_;
-  info_.generated = generated_;
+  info_.attachments = options.attached_stream_ids;
+  info_.operation_type = options.operation_type;
+  info_.version = options.version;
+  info_.generated = options.generated;
 }
 
 void TextStreamWriter::write(const std::string& text) {

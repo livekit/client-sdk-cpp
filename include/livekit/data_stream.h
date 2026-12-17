@@ -17,9 +17,7 @@
 #pragma once
 
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -492,18 +490,12 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 
-/// @brief Base class for sending data streams incrementally.
+/// @brief Base class for incremental stream writers.
 ///
-/// Concrete subclasses are TextStreamWriter and ByteStreamWriter; create them
-/// with LocalParticipant::streamText() / LocalParticipant::streamBytes().
-///
-/// Thread safety: write() and close() are serialized internally, and each one
-/// returns only after the SDK has processed it, so a close() always follows
-/// every write() that returned before it. When the room disconnects, the
-/// writer is closed and later write() / close() calls throw DataStreamError.
-///
-/// Destroying a writer that was opened but not closed closes the stream
-/// normally (without waiting), so receivers don't wait forever.
+/// Create writers with LocalParticipant::streamText() or
+/// LocalParticipant::streamBytes().
+/// Writes and close() are serialized and block until completion. Both throw
+/// DataStreamError after disconnect. Destruction closes an open stream without waiting.
 class LIVEKIT_API BaseStreamWriter {
 public:
   virtual ~BaseStreamWriter();
@@ -536,9 +528,8 @@ public:
 
   /// @brief Close the stream.
   ///
-  /// Waits for any in-progress write() to finish first. A non-empty @p reason
-  /// closes the stream abnormally: receivers' reads throw DataStreamError
-  /// carrying the reason.
+  /// Waits for any pending write(). A non-empty @p reason makes receiver
+  /// reads throw DataStreamError with that reason.
   ///
   /// @param reason     Empty for a normal close; otherwise the error reason.
   /// @param attributes Attributes merged into the receiver's stream info.
@@ -554,7 +545,7 @@ protected:
 
   enum class StreamKind { kUnknown, kText, kByte };
 
-  // Public-ish metadata (mirrors BaseStreamInfo, but kept simple here)
+  // Stream options and metadata.
   std::string stream_id_;
   std::string mime_type_;
   std::string topic_;
@@ -567,15 +558,9 @@ protected:
   std::atomic<bool> closed_{false};
   /// True once the stream has been opened with the SDK core.
   bool header_sent_ = false;
-  /// Unused; chunking is done by the SDK core.
+  /// Unused by the SDK. Kept for subclass source compatibility.
   std::uint64_t next_chunk_index_ = 0;
-  /// @brief Open the underlying FFI stream and record its metadata.
-  ///
-  /// Overridden by TextStreamWriter and ByteStreamWriter. The base version
-  /// rejects the open: a type deriving from BaseStreamWriter directly has no
-  /// header fields the SDK knows how to send. Virtual rather than keyed on
-  /// kind_, so setting kind_ in a foreign subclass cannot cause a bad cast.
-  ///
+  /// @brief Open the FFI stream and update its metadata.
   /// @param participant_handle FFI handle id of the local participant.
   /// @return The FFI writer handle.
   virtual std::uint64_t openStream(std::uint64_t participant_handle);
@@ -612,8 +597,7 @@ protected:
   [[deprecated("BaseStreamWriter::sendTrailer is deprecated; use BaseStreamWriter::close instead")]]
   void sendTrailer(const std::string& reason, const std::map<std::string, std::string>& attributes);
 
-  /// @brief Open the stream now (requires @c kind_ to be set). Serialized with
-  /// write() and close().
+  /// @brief Open the stream now. Serialized with write() and close().
   /// @throws DataStreamError on error.
   void open();
 
@@ -655,22 +639,15 @@ public:
   /// The stream is opened lazily on the first write() or close().
   ///
   /// @deprecated Use LocalParticipant::streamText() instead.
-  /// @param local_participant      Participant that sends the stream; must outlive the writer.
+  /// @param local_participant      Participant that sends the stream.
   /// @param topic                  Topic receivers register handlers on.
   /// @param attributes             Attributes sent with the stream header.
   /// @param stream_id              Stream id; generated when empty.
-  /// @param total_size             Recorded locally in info() only; see the note below.
+  /// @param total_size             Local metadata only. Not sent or validated.
   /// @param reply_to_id            Id of the stream this one replies to, or empty.
   /// @param destination_identities Recipients; empty for everyone.
   /// @param sender_identity        Identity to send as; defaults to the local participant.
   ///
-  /// @note Behaviour change: @p total_size no longer reaches receivers. The
-  ///       previous implementation built the stream header itself and put the
-  ///       declared length on it, so receivers saw the size and the SDK core
-  ///       failed a stream whose length did not match. The FFI's text stream
-  ///       options carry no length field, so on this path the value is kept
-  ///       only in info(). Byte streams are unaffected - see
-  ///       StreamByteOptions::total_length.
   [[deprecated("Constructing TextStreamWriter directly is deprecated; use LocalParticipant::streamText instead")]]
   TextStreamWriter(LocalParticipant& local_participant, const std::string& topic = "",
                    const std::map<std::string, std::string>& attributes = {}, const std::string& stream_id = "",
@@ -678,25 +655,19 @@ public:
                    const std::vector<std::string>& destination_identities = {},
                    const std::string& sender_identity = "");
 
-  /// @brief Write a UTF-8 string to the stream.
-  ///
-  /// Blocks until the SDK has sent it.
+  /// @brief Write UTF-8 text and wait for completion.
   ///
   /// @param text UTF-8 text to append.
   /// @throws DataStreamError if the stream is closed, the room has
   ///         disconnected, or the SDK reports an error.
   void write(const std::string& text);
 
-  /// @brief Metadata associated with this stream.
-  /// @return Stream metadata; updated with the SDK core's info once opened.
-  /// @warning The stream opens lazily, so the first write() or close()
-  ///          replaces this with the metadata the SDK core assigned. Don't
-  ///          call this concurrently with write() or close().
+  /// @brief Return stream metadata, updated when the stream opens.
+  /// @note Do not call concurrently with write() or close().
   /// @return Stream metadata.
   const TextStreamInfo& info() const noexcept { return info_; }
 
 private:
-  friend class BaseStreamWriter;
   friend class LocalParticipant;
   struct FactoryTag {};
 
@@ -706,10 +677,6 @@ private:
   std::uint64_t openStream(std::uint64_t participant_handle) override;
 
   TextStreamInfo info_;
-  std::vector<std::string> attached_stream_ids_;
-  TextStreamOperationType operation_type_ = TextStreamOperationType::Create;
-  std::int32_t version_ = 0;
-  bool generated_ = false;
 };
 
 /// @brief Writer for outgoing byte streams.
@@ -722,7 +689,7 @@ public:
   /// The stream is opened lazily on the first write() or close().
   ///
   /// @deprecated Use LocalParticipant::streamBytes() instead.
-  /// @param local_participant      Participant that sends the stream; must outlive the writer.
+  /// @param local_participant      Participant that sends the stream.
   /// @param name                   Name of the payload (for example a file name).
   /// @param topic                  Topic receivers register handlers on.
   /// @param attributes             Attributes sent with the stream header.
@@ -739,25 +706,19 @@ public:
                    const std::vector<std::string>& destination_identities = {},
                    const std::string& sender_identity = "");
 
-  /// @brief Write binary data to the stream.
-  ///
-  /// Blocks until the SDK has sent it.
+  /// @brief Write bytes and wait for completion.
   ///
   /// @param data Bytes to append.
   /// @throws DataStreamError if the stream is closed, the room has
   ///         disconnected, or the SDK reports an error.
   void write(const std::vector<std::uint8_t>& data);
 
-  /// @brief Metadata associated with this stream.
-  /// @return Stream metadata; updated with the SDK core's info once opened.
-  /// @warning The stream opens lazily, so the first write() or close()
-  ///          replaces this with the metadata the SDK core assigned. Don't
-  ///          call this concurrently with write() or close().
+  /// @brief Return stream metadata, updated when the stream opens.
+  /// @note Do not call concurrently with write() or close().
   /// @return Stream metadata.
   const ByteStreamInfo& info() const noexcept { return info_; }
 
 private:
-  friend class BaseStreamWriter;
   friend class LocalParticipant;
   struct FactoryTag {};
 

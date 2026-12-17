@@ -164,43 +164,32 @@ public:
   ///         if the room is no longer connected or the SDK isn't initialized.
   ByteStreamInfo sendFile(const std::string& path, const std::string& topic, const SendByteOptions& options = {});
 
-  /// @brief Open a text stream for incremental writes.
+  /// @brief Open an uncompressed UTF-8 stream.
   ///
-  /// Write with TextStreamWriter::write() and finish with its close().
-  /// Incremental streams are never compressed, since their content is unknown
-  /// when they open. Use sendText() when the whole text is available up front.
+  /// Call TextStreamWriter::write() to send text, then call its close() method.
+  /// For a complete message, use sendText().
   ///
-  /// @note Blocks on the calling thread, as do the returned writer's write()
-  ///       and close(). Do not call them from a stream handler or a
-  ///       RoomDelegate callback: those run on the SDK's event thread, and
-  ///       blocking it stalls room event delivery.
-  ///
-  /// @param topic   Topic receivers route on. Required.
-  /// @param options Destinations, attributes, message metadata, and so on.
-  /// @return An open writer. Once the room disconnects, its write() and
-  ///         close() throw DataStreamError.
-  /// @throws DataStreamError if the open fails, the room is no longer
-  ///         connected, or the SDK isn't initialized.
+  /// @note This call and the writer's write() and close() block. Run them on
+  ///       an application thread, outside stream handlers and RoomDelegate callbacks.
+  /// @param topic Topic receivers register handlers on.
+  /// @param options Stream options.
+  /// @return An open writer.
+  /// @throws DataStreamError if the SDK is not initialized, the room is
+  ///         disconnected, or opening fails.
   std::unique_ptr<TextStreamWriter> streamText(const std::string& topic, const StreamTextOptions& options = {});
 
-  /// @brief Open a byte stream for incremental writes.
+  /// @brief Open an uncompressed byte stream.
   ///
-  /// Write with ByteStreamWriter::write() and finish with its close().
-  /// Incremental streams are never compressed, since their content is unknown
-  /// when they open. Use sendBytes() or sendFile() when the whole payload is
-  /// available up front.
+  /// Call ByteStreamWriter::write() to send bytes, then call its close() method.
+  /// For a complete payload, use sendBytes() or sendFile().
   ///
-  /// @note Blocks on the calling thread, as do the returned writer's write()
-  ///       and close(). Do not call them from a stream handler or a
-  ///       RoomDelegate callback: those run on the SDK's event thread, and
-  ///       blocking it stalls room event delivery.
-  ///
-  /// @param topic   Topic receivers route on. Required.
-  /// @param options Name, MIME type, total length, destinations, and so on.
-  /// @return An open writer. Once the room disconnects, its write() and
-  ///         close() throw DataStreamError.
-  /// @throws DataStreamError if the open fails, the room is no longer
-  ///         connected, or the SDK isn't initialized.
+  /// @note This call and the writer's write() and close() block. Run them on
+  ///       an application thread, outside stream handlers and RoomDelegate callbacks.
+  /// @param topic Topic receivers register handlers on.
+  /// @param options Stream options.
+  /// @return An open writer.
+  /// @throws DataStreamError if the SDK is not initialized, the room is
+  ///         disconnected, or opening fails.
   std::unique_ptr<ByteStreamWriter> streamBytes(const std::string& topic, const StreamByteOptions& options = {});
 
   /// Publish a SIP DTMF (phone keypad) tone into the room.
