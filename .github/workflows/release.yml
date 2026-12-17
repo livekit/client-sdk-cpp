@@ -230,11 +230,25 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Validate before tagging. Publication by the App triggers docs.yml for deployment.
+  docs:
+    name: Generate Documentation
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/docs.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      upload_artifact: true
+      artifact_name: livekit-cpp-docs-${{ github.run_id }}
+
   # ---------- Release Job ----------
   release:
-    name: Draft GitHub Release
+    name: Publish GitHub Release
     runs-on: ubuntu-24.04
-    needs: [prepare, build]
+    needs: [prepare, build, docs]
     concurrency:
       group: sdk-release
       cancel-in-progress: false
@@ -249,9 +263,10 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
 
-      - name: Download all artifacts
+      - name: Download SDK artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: livekit-sdk-*
           path: ${{ github.workspace }}/artifacts
 
       # ---------- Create archives in release job ----------
@@ -288,6 +303,22 @@ jobs:
       - name: List release assets
         run: ls -la ${{ github.workspace }}/release-assets/
 
+      - name: Check release tag and App credentials
+        env:
+          TAG: v${{ needs.prepare.outputs.version }}
+          APP_ID: ${{ secrets.VERWALTER_RELEASE_CLIENT_ID }}
+          APP_KEY: ${{ secrets.VERWALTER_RELEASE_APP_KEY }}
+        run: |
+          if [[ -z "$APP_ID" || -z "$APP_KEY" ]]; then
+            echo "::error::The Verwalter GitHub App is required to trigger docs on publication."
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/$TAG" &&
+             [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::$TAG already points to another commit."
+            exit 1
+          fi
+
       - name: Create draft and upload archives
         uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
         with:
@@ -302,21 +333,28 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' release-assets/* | sed 's|^release-assets/||' | LC_ALL=C sort > expected-assets.txt
-          gh release view "$TAG" --json isDraft,assets \
-            --jq 'select(.isDraft) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' \
+          # Check the RC flag before publication can trigger stable docs deployment.
+          gh release view "$TAG" --json isPrerelease |
+            jq -e --arg tag "$TAG" '.isPrerelease == ($tag | contains("-rc."))'
+          gh release view "$TAG" --json assets \
+            --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' \
             | LC_ALL=C sort > uploaded-assets.txt
           diff -u expected-assets.txt uploaded-assets.txt
 
-  # Build docs for validation and retain them as a workflow artifact. Publishing
-  # is triggered separately by the GitHub release's authoritative state.
-  docs:
-    name: Generate Documentation
-    needs: [prepare, release]
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/docs.yml
-    with:
-      version: ${{ needs.prepare.outputs.version }}
-      upload_artifact: true
-      artifact_name: livekit-cpp-docs-${{ github.run_id }}
+      # Use the App so the release event starts docs.yml. Publishing without
+      # --asset checks required_assets on GitHub and never replaces public files.
+      - name: Publish verified release
+        uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+        with:
+          command: release
+          args: --package livekit-sdk --publish
+          app-client-id: ${{ secrets.VERWALTER_RELEASE_CLIENT_ID }}
+          app-private-key: ${{ secrets.VERWALTER_RELEASE_APP_KEY }}
+
+      - name: Verify publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          gh release view "$TAG" --json isDraft,isPrerelease,tagName |
+            jq -e --arg tag "$TAG" '.tagName == $tag and .isDraft == false and .isPrerelease == ($tag | contains("-rc."))'

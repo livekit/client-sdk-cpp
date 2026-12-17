@@ -133,7 +133,7 @@ To create an installable SDK bundle, use the same build command with
 Capture sources are selected with `LIVEKIT_CAPTURE` / `--capture[=list]`:
 `none`, `all`, or a comma-separated subset of `gstreamer`, `pattern`, `clock`.
 `LIVEKIT_CAPTURE_ENABLED` is 0 or 1. Release workflows publish separate
-`-capture` bundles (all sources) and validate them via `src/tests/packaging/`.
+`-capture` bundles (all sources) and check their exported symbols.
 
 Rust FFI outputs live under `client-sdk-rust/target/cpp-<feature-hash>/` to isolate
 Cargo feature configurations. Set `CARGO_TARGET_DIR` to override the root;
@@ -261,7 +261,7 @@ Rules for new code:
   `livekit` target.  Use `LIVEKIT_API` to export.
 
 The exported ABI is enforced by `.github/scripts/check_no_private_symbols.py`,
-run from the `make-release.yml` "Symbol leak check" CI step so a leak blocks
+run from the `release.yml` "Symbol leak check" CI step so a leak blocks
 the release build itself (it does not run on regular pushes/PRs). The script
 fails if `nm`/`dumpbin` reports any exported symbol matching a forbidden
 substring (including private dependency namespaces and generated UniFFI
@@ -443,9 +443,11 @@ all filtered stages; normal pull requests and pushes use the path filters.
   `livekit-sdk` package on pushes to `main`.
 - `.github/workflows/pre-release.yml` — Manually request a Verwalter release
   candidate PR against the selected branch. Select `main` to trigger a release on merge.
-- `.github/workflows/make-release.yml` — Builds standard and capture bundles
+- `.github/workflows/release.yml` — Builds standard and capture bundles
   from the release PR merge commit, runs the standard bundle and both symbol
-  leak checks, and verifies the archives attached to the draft release.
+  leak checks, and validates docs. Verwalter publishes the draft after all
+  archives in `verwalter.toml` are verified. The App triggers `docs.yml` on
+  publication. Only stable releases deploy documentation.
 - `.github/workflows/rust-release-check.yml` — Reusable check that the pinned
  `client-sdk-rust` submodule commit maps to a published release. Gated by the
  `rust_submodule` path filter so it only runs on a submodule bump, runs in

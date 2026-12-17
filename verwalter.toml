@@ -2,3 +2,18 @@
 path = "."
 versioning.files = [{ path = "VERSION", regex = '^(?<version>\S+)\r?\n?$' }]
 release.draft = true
+release.required_assets = [
+  "livekit-sdk-ubuntu-22.04-x64-{version}.tar.gz",
+  "livekit-sdk-ubuntu-22.04-x64-capture-{version}.tar.gz",
+  "livekit-sdk-ubuntu-22.04-arm64-{version}.tar.gz",
+  "livekit-sdk-ubuntu-22.04-arm64-capture-{version}.tar.gz",
+  "livekit-sdk-ubuntu-24.04-x64-{version}.tar.gz",
+  "livekit-sdk-ubuntu-24.04-x64-capture-{version}.tar.gz",
+  "livekit-sdk-ubuntu-24.04-arm64-{version}.tar.gz",
+  "livekit-sdk-ubuntu-24.04-arm64-capture-{version}.tar.gz",
+  "livekit-sdk-macos-arm64-{version}.tar.gz",
+  "livekit-sdk-macos-arm64-capture-{version}.tar.gz",
+  "livekit-sdk-macos-x64-{version}.tar.gz",
+  "livekit-sdk-windows-x64-{version}.zip",
+  "livekit-sdk-windows-x64-capture-{version}.zip",
+]
