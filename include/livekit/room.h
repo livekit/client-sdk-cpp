@@ -142,9 +142,6 @@ struct RoomOptions {
   /// If unset, the Rust SDK default is used.
   std::optional<std::chrono::milliseconds> connect_timeout;
 
-  /// Data stream settings, such as the incoming stream size limit.
-  DataStreamOptions data_stream;
-
   /// @cond
   /// Additional LiveKit SDKs layered on top of this one, reported to the server
   /// as part of the client info.
@@ -197,6 +194,15 @@ public:
   ///   Without auto_subscribe enabled, remote tracks will NOT be subscribed
   ///   automatically, and no remote audio/video will ever arrive.
   bool connect(const std::string& url, const std::string& token, const RoomOptions& options);
+
+  /// @brief Connect with additional data stream receive settings.
+  /// @param url WebSocket URL of the LiveKit server.
+  /// @param token Access token for authentication.
+  /// @param options Room connection options.
+  /// @param data_stream Data stream limits; unset fields use the Rust defaults.
+  /// @return True if connected; false if initialization or connection fails.
+  bool connect(const std::string& url, const std::string& token, const RoomOptions& options,
+               const DataStreamOptions& data_stream);
 
   /// Disconnect from the room.
   ///

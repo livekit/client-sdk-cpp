@@ -62,6 +62,7 @@ class DataStream;
 } // namespace proto
 
 struct RoomOptions;
+struct DataStreamOptions;
 struct TrackPublishOptions;
 
 using FfiCallbackFn = void (*)(const uint8_t*, size_t);
@@ -126,6 +127,8 @@ public:
   // Room APIs
   std::future<proto::ConnectCallback> connectAsync(const std::string& url, const std::string& token,
                                                    const RoomOptions& options);
+  std::future<proto::ConnectCallback> connectAsync(const std::string& url, const std::string& token,
+                                                   const RoomOptions& options, const DataStreamOptions& data_stream);
 
   std::future<void> disconnectAsync(uintptr_t room_handle, DisconnectReason reason);
 

@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "livekit/result.h"
 #include "livekit/visibility.h"
 
 namespace livekit {
@@ -45,7 +46,7 @@ constexpr std::size_t kStreamChunkSize = 15'000; // 15 KB
 /// LocalParticipant::sendText()) when the send fails or the participant is no
 /// longer connected, and by TextStreamReader / ByteStreamReader when an
 /// incoming stream ends abnormally (for example the sender closed it with a
-/// reason, the stream exceeded RoomOptions::data_stream limits, or the room
+/// reason, the stream exceeded the configured data stream limits, or the room
 /// disconnected mid-stream). The message carries the SDK's error description.
 ///
 /// Derives from std::runtime_error, so existing
@@ -325,44 +326,23 @@ public:
   ///         before the error are returned first.
   bool readNext(std::vector<std::uint8_t>& out);
 
-  /// @brief Write the whole stream to a file instead of reading it.
+  /// @brief Save an unread byte stream to a file.
   ///
-  /// Blocks until the stream has been written, so call it from your own
-  /// thread, not from the stream handler. Call it instead of readNext() /
-  /// readAll(): a stream can only be consumed once. Afterwards readNext()
-  /// reports the end of the stream.
+  /// Blocks on an application thread; returns an error on the SDK event thread.
+  /// Use instead of readNext() / readAll(). Once claimed for writing, the
+  /// stream is consumed even if writing fails, and close() cannot cancel it.
+  /// Partial files are retained. Final trailer attributes are not merged into info().
   ///
-  /// The file is named after the stream (info().name) unless
-  /// @p name_override is given. Either must be a plain file name: names with
-  /// path separators, "..", or an absolute path are rejected.
-  ///
-  /// @warning That check constrains the name, not where it resolves to. The
-  ///          destination is opened for truncation and a symlink there is
-  ///          followed, so an existing file is overwritten — including one
-  ///          outside @p directory reached through a symlink planted at the
-  ///          destination. The sender chooses the name, so pass a directory
-  ///          only your application can write to rather than relying on the
-  ///          shared temporary directory this defaults to.
-  ///
-  /// @note Final attributes the sender attached when closing the stream are
-  ///       not merged into info() on this path, unlike readNext() and
-  ///       readAll(): the SDK core reports only the written path.
-  ///
-  /// Any failure still consumes the stream, including a rejected file name:
-  /// the SDK core takes the reader before it validates the name, so there is
-  /// nothing left to retry with a corrected one. A transfer that fails
-  /// part-way leaves the partial file on disk; the SDK does not remove it.
-  /// close() does not cancel a writeToFile() already in progress.
-  ///
-  /// @param directory     Directory to write into; the system temporary
-  ///                      directory when unset.
-  /// @param name_override File name to use instead of the stream's name.
-  /// @return Path of the written file.
-  /// @throws DataStreamError if the stream was already read or closed, the
-  ///         file name is not a plain file name, the file can't be written,
-  ///         or the stream ended abnormally.
-  std::string writeToFile(const std::optional<std::string>& directory = std::nullopt,
-                          const std::optional<std::string>& name_override = std::nullopt);
+  /// @warning Existing destinations are truncated and symlinks are followed.
+  ///          The sender controls the default name. Use a private directory
+  ///          and choose a fresh name to avoid overwriting existing files.
+  /// @param directory Destination directory; defaults to the system temp directory.
+  /// @param name_override Plain file name; defaults to info().name.
+  /// @return Written path on success; an error message for invalid names,
+  ///         unavailable or consumed streams, transfer failures, or I/O errors.
+  /// @throws DataStreamError if the reader's internal state is unavailable.
+  Result<std::string, std::string> writeToFile(const std::optional<std::string>& directory = std::nullopt,
+                                               const std::optional<std::string>& name_override = std::nullopt);
 
   /// @brief Read the entire stream into a single buffer.
   ///

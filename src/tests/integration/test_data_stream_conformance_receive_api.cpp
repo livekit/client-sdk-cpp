@@ -15,7 +15,7 @@
  */
 
 // Receive-side data stream conformance for behavior controlled through the
-// C++ receive API: the per-stream payload cap (RoomOptions::data_stream) and
+// C++ receive API: the per-stream payload cap (DataStreamOptions) and
 // closing a reader early (TextStreamReader::close / ByteStreamReader::close).
 //
 // Ported from the incoming-manager tests of the Rust `livekit-data-stream`
@@ -54,7 +54,7 @@ protected:
       return;
     }
     std::vector<TestRoomConnectionOptions> configs(2);
-    configs[1].room_options.data_stream.max_payload_byte_length = kPayloadCap;
+    configs[1].data_stream_options.max_payload_byte_length = kPayloadCap;
     rooms_ = testRooms(configs);
   }
 

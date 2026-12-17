@@ -167,12 +167,9 @@ protected:
   void expectRejected(const std::shared_ptr<ByteStreamReader>& reader, const TempDir& dir,
                       const std::optional<std::string>& name_override = std::nullopt) {
     ASSERT_NE(reader, nullptr);
-    try {
-      const auto path = reader->writeToFile(dir.str(), name_override);
-      FAIL() << "unsafe file name accepted; wrote " << path;
-    } catch (const DataStreamError& e) {
-      EXPECT_NE(std::string(e.what()).find(kInvalidFileName), std::string::npos) << e.what();
-    }
+    const auto written = reader->writeToFile(dir.str(), name_override);
+    ASSERT_FALSE(written.ok()) << "unsafe file name accepted";
+    EXPECT_NE(written.error().find(kInvalidFileName), std::string::npos) << written.error();
     EXPECT_TRUE(dir.empty()) << "nothing may be written for a rejected name";
     EXPECT_FALSE(std::filesystem::exists(dir.path().parent_path() / "evil.txt"));
   }
@@ -185,7 +182,9 @@ TEST_F(DataStreamWriteToFileTest, AcceptsPlainName) {
   auto reader = receive(capture, "file.txt");
   ASSERT_NE(reader, nullptr);
 
-  const auto path = reader->writeToFile(dir.str());
+  const auto written = reader->writeToFile(dir.str());
+  ASSERT_TRUE(written.ok()) << written.error();
+  const auto& path = written.value();
 
   EXPECT_EQ(std::filesystem::path(path), dir.path() / "file.txt");
   EXPECT_EQ(readFile(path), "hello");
@@ -235,7 +234,9 @@ TEST_F(DataStreamWriteToFileTest, NameOverrideIsUsed) {
   auto reader = receive(capture, "original.txt");
   ASSERT_NE(reader, nullptr);
 
-  const auto path = reader->writeToFile(dir.str(), "renamed.bin");
+  const auto written = reader->writeToFile(dir.str(), "renamed.bin");
+  ASSERT_TRUE(written.ok()) << written.error();
+  const auto& path = written.value();
 
   EXPECT_EQ(std::filesystem::path(path), dir.path() / "renamed.bin");
   EXPECT_EQ(readFile(path), "hello");
@@ -247,7 +248,9 @@ TEST_F(DataStreamWriteToFileTest, DefaultsToTheTempDirectory) {
   auto reader = receive(capture, name);
   ASSERT_NE(reader, nullptr);
 
-  const auto path = reader->writeToFile();
+  const auto written = reader->writeToFile();
+  ASSERT_TRUE(written.ok()) << written.error();
+  const auto& path = written.value();
 
   EXPECT_EQ(std::filesystem::path(path).filename(), name);
   EXPECT_EQ(readFile(path), "hello");
@@ -273,7 +276,9 @@ TEST_F(DataStreamWriteToFileTest, WritesACompressedMultipacketFile) {
 
   auto reader = capture.waitForReader();
   ASSERT_NE(reader, nullptr);
-  const auto path = reader->writeToFile(dir.str());
+  const auto written = reader->writeToFile(dir.str());
+  ASSERT_TRUE(written.ok()) << written.error();
+  const auto& path = written.value();
   EXPECT_EQ(readFile(path), content);
 }
 
@@ -282,7 +287,25 @@ TEST_F(DataStreamWriteToFileTest, CannotWriteAfterReading) {
   auto reader = receive(capture, "file.txt");
   ASSERT_NE(reader, nullptr);
   EXPECT_EQ(fromBytes(reader->readAll()), "hello");
-  EXPECT_THROW((void)reader->writeToFile(), DataStreamError) << "a stream can only be consumed once";
+  const auto written = reader->writeToFile();
+  ASSERT_FALSE(written.ok());
+  EXPECT_NE(written.error().find("already read or closed"), std::string::npos);
+}
+
+TEST_F(DataStreamWriteToFileTest, UnreadStreamFailsConsistentlyAfterDisconnect) {
+  TempDir dir;
+  ByteReaderCapture capture;
+  auto reader = receive(capture, "unread.txt");
+  ASSERT_NE(reader, nullptr);
+
+  ASSERT_TRUE(receiverRoom().disconnect());
+
+  const auto written = reader->writeToFile(dir.str());
+  ASSERT_FALSE(written.ok());
+  EXPECT_NE(written.error().find("Disconnected"), std::string::npos) << written.error();
+  EXPECT_THROW((void)reader->readAll(), DataStreamError);
+  EXPECT_TRUE(dir.empty());
+  EXPECT_NO_THROW(reader->close());
 }
 
 TEST_F(DataStreamWriteToFileTest, CannotWriteFromTheStreamHandler) {
@@ -291,13 +314,8 @@ TEST_F(DataStreamWriteToFileTest, CannotWriteFromTheStreamHandler) {
   std::condition_variable cv;
   std::optional<std::string> error;
   receiverRoom().registerByteStreamHandler(topic, [&](std::shared_ptr<ByteStreamReader> reader, const std::string&) {
-    std::string message;
-    try {
-      (void)reader->writeToFile();
-      message = "no error";
-    } catch (const DataStreamError& e) {
-      message = e.what();
-    }
+    const auto written = reader->writeToFile();
+    const std::string message = written.ok() ? "no error" : written.error();
     const std::scoped_lock<std::mutex> lock(mutex);
     error = message;
     cv.notify_all();
@@ -311,7 +329,7 @@ TEST_F(DataStreamWriteToFileTest, CannotWriteFromTheStreamHandler) {
   std::unique_lock<std::mutex> lock(mutex);
   ASSERT_TRUE(cv.wait_for(lock, kStreamTimeout, [&] { return error.has_value(); }));
   EXPECT_NE(error->find("SDK event thread"), std::string::npos)
-      << "writeToFile on the event thread would deadlock and must throw: " << *error;
+      << "writeToFile on the event thread would deadlock and must return an error: " << *error;
   lock.unlock();
   receiverRoom().unregisterByteStreamHandler(topic);
 }

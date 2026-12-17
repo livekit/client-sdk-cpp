@@ -113,6 +113,11 @@ void Room::setDelegate(RoomDelegate* delegate) {
 }
 
 bool Room::connect(const std::string& url, const std::string& token, const RoomOptions& options) {
+  return connect(url, token, options, DataStreamOptions{});
+}
+
+bool Room::connect(const std::string& url, const std::string& token, const RoomOptions& options,
+                   const DataStreamOptions& data_stream) {
   TRACE_EVENT0("livekit", "Room::connect");
 
   if (!FfiClient::instance().isInitialized()) {
@@ -136,7 +141,7 @@ bool Room::connect(const std::string& url, const std::string& token, const RoomO
       listener_id_ = listenerId;
     }
 
-    auto fut = FfiClient::instance().connectAsync(url, token, options);
+    auto fut = FfiClient::instance().connectAsync(url, token, options, data_stream);
     auto connectCb = fut.get(); // fut will throw if it fails to connect to the room
 
     const auto& owned_room = connectCb.result().room();

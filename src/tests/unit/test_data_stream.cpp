@@ -363,8 +363,9 @@ TEST(DataStreamConversionTest, RoomOptionsDataStreamToProto) {
   RoomOptions options;
   EXPECT_FALSE(toProto(options).has_data_stream()) << "unset limit leaves the SDK default";
 
-  options.data_stream.max_payload_byte_length = 1000;
-  const auto proto = toProto(options);
+  DataStreamOptions data_stream;
+  data_stream.max_payload_byte_length = 1000;
+  const auto proto = toProto(options, data_stream);
   ASSERT_TRUE(proto.has_data_stream());
   EXPECT_EQ(proto.data_stream().max_payload_byte_length(), 1000u);
 }
@@ -405,6 +406,33 @@ TEST(DataStreamSendTest, FfiHelpersThrowWhenNotInitialized) {
   EXPECT_THROW(FfiClient::instance().sendFileAsync(1, "/tmp/x", proto::StreamByteOptions{}), std::runtime_error);
   EXPECT_THROW(FfiClient::instance().textStreamReadIncremental(1), std::runtime_error);
   EXPECT_THROW(FfiClient::instance().byteStreamReadIncremental(1), std::runtime_error);
+}
+
+} // namespace livekit::test
+
+namespace livekit::test {
+
+TEST(DataStreamReaderTest, FileWriteReportsUnavailableAndConsumedStreams) {
+  ByteStreamReader unavailable(ByteStreamInfo{});
+  const auto missing = unavailable.writeToFile();
+  ASSERT_FALSE(missing.ok());
+  EXPECT_NE(missing.error().find("not available"), std::string::npos);
+
+  ByteStreamReader closed(ByteStreamInfo{});
+  closed.close();
+  const auto consumed = closed.writeToFile();
+  ASSERT_FALSE(consumed.ok());
+  EXPECT_NE(consumed.error().find("already read or closed"), std::string::npos);
+}
+
+TEST(DataStreamReaderTest, FileWritePreservesTerminalError) {
+  ByteStreamReader reader(ByteStreamInfo{});
+  Access::end(reader, {}, "room disconnected");
+  const auto written = reader.writeToFile();
+  ASSERT_FALSE(written.ok());
+  EXPECT_EQ(written.error(), "room disconnected");
+  EXPECT_THROW((void)reader.readAll(), DataStreamError);
+  EXPECT_NO_THROW(reader.close());
 }
 
 } // namespace livekit::test
