@@ -429,10 +429,9 @@ all filtered stages; normal pull requests and pushes use the path filters.
   Each platform job builds a standard SDK (validating its installed bundle only
   on `main`), then rebuilds with capture enabled and runs the complete test
   suite once.
-  Capture bundle packaging runs on `main`, in nightly tests, and in releases.
-  Nightly tests and releases check singleton and pair variants on Ubuntu 24.04
-  x64, macOS arm64, and Windows x64. All three check all-sources bundles on
-  every capture-supported platform.
+  Capture bundle packaging runs on `main` and in nightly tests. Nightly tests
+  also check singleton and pair variants on Ubuntu 24.04 x64, macOS arm64, and
+  Windows x64.
   The build, test, and release jobs use the shared actions under
   `.github/actions/`; keep platform-specific build and bundle checks there.
 - `.github/workflows/cpp-tools.yml` — Reusable SDK-specific `clang-format` and
@@ -440,6 +439,13 @@ all filtered stages; normal pull requests and pushes use the path filters.
   project wrappers backed by the shared `cpp-tools` scripts.
 - `.github/workflows/docs.yml` — Reusable Doxygen docs validation, deploy
   credential check on trusted `main` pushes, and stable-release publishing.
+- `.github/workflows/release-pr.yml` — Verwalter release PRs for the
+  `livekit-sdk` package on pushes to `main`.
+- `.github/workflows/pre-release.yml` — Manually request a Verwalter release
+  candidate PR against the selected branch. Select `main` to trigger a release on merge.
+- `.github/workflows/make-release.yml` — Builds standard and capture bundles
+  from the release PR merge commit, runs the standard bundle and both symbol
+  leak checks, and verifies the archives attached to the draft release.
 - `.github/workflows/rust-release-check.yml` — Reusable check that the pinned
  `client-sdk-rust` submodule commit maps to a published release. Gated by the
  `rust_submodule` path filter so it only runs on a submodule bump, runs in
