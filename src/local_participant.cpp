@@ -91,9 +91,11 @@ std::uint64_t LocalParticipant::dataStreamHandle(const char* operation) const {
   if (!FfiClient::instance().isInitialized()) {
     throw DataStreamError(std::string("LocalParticipant::") + operation + ": LiveKit is not initialized");
   }
-  // The FFI panics (and the SDK raises SIGTERM) if a stream is sent after the
-  // room session is gone, so refuse here instead.
-  if (disconnected_.load(std::memory_order_acquire)) {
+  // Fail fast after a known disconnect. This narrows, but cannot close, the
+  // race with session teardown: the pinned Rust FFI can still panic if the
+  // session disappears after this check, which terminates the process.
+  // Closing that race requires the Rust send entry points to return an error.
+  if (connectionState() == ConnectionState::Disconnected) {
     throw DataStreamError(std::string("LocalParticipant::") + operation + ": not connected");
   }
   const auto handle_id = ffiHandleId();
@@ -487,7 +489,7 @@ void LocalParticipant::unregisterRpcMethod(const std::string& method_name) {
 }
 
 void LocalParticipant::shutdown() {
-  markDisconnected();
+  setConnectionState(ConnectionState::Disconnected);
   // Mark as shutting down and wait for all active invocations to complete
   {
     std::unique_lock<std::mutex> lock(rpc_state_->mutex);

@@ -47,32 +47,35 @@ namespace {
 /// "hello hello compressible world": 30 bytes that deflate to 28.
 const std::string kShortCompressible = "hello hello compressible world";
 
-/// Waits for the header on `topic`, then checks no chunk or trailer follows.
-RawHeader expectInline(const RawPacketSniffer& sniffer, const std::string& topic) {
+/// Validates the packet shape and reports failures at the test's ASSERT_TRUE.
+::testing::AssertionResult expectInline(const RawPacketSniffer& sniffer, const std::string& topic, RawHeader& out) {
   const auto header = sniffer.waitForHeader(topic);
-  EXPECT_TRUE(header.has_value()) << "no raw header received";
   if (!header) {
-    return {};
+    return ::testing::AssertionFailure() << "no raw header received for " << topic;
   }
   std::this_thread::sleep_for(kQuietPeriod);
-  EXPECT_TRUE(sniffer.chunks(header->stream_id).empty()) << "inline stream must not send chunk packets";
-  EXPECT_TRUE(sniffer.trailers(header->stream_id).empty()) << "inline stream must not send a trailer packet";
-  return *header;
+  if (!sniffer.chunks(header->stream_id).empty() || !sniffer.trailers(header->stream_id).empty()) {
+    return ::testing::AssertionFailure() << "inline stream sent chunk or trailer packets";
+  }
+  out = *header;
+  return ::testing::AssertionSuccess();
 }
 
-/// Waits for a complete multi-packet stream on `topic` and returns its header.
-RawHeader expectMultipacket(const RawPacketSniffer& sniffer, const std::string& topic) {
+::testing::AssertionResult expectMultipacket(const RawPacketSniffer& sniffer, const std::string& topic,
+                                             RawHeader& out) {
   const auto header = sniffer.waitForHeader(topic);
-  EXPECT_TRUE(header.has_value()) << "no raw header received";
   if (!header) {
-    return {};
+    return ::testing::AssertionFailure() << "no raw header received for " << topic;
   }
   const auto trailer = sniffer.waitForTrailer(header->stream_id);
-  EXPECT_TRUE(trailer.has_value()) << "multi-packet stream must end with a trailer";
-  if (trailer) {
-    EXPECT_EQ(trailer->reason, "");
+  if (!trailer) {
+    return ::testing::AssertionFailure() << "multi-packet stream has no trailer";
   }
-  return *header;
+  if (!trailer->reason.empty()) {
+    return ::testing::AssertionFailure() << "stream failed: " << trailer->reason;
+  }
+  out = *header;
+  return ::testing::AssertionSuccess();
 }
 
 std::vector<std::size_t> chunkSizes(const RawPacketSniffer& sniffer, const std::string& stream_id) {
@@ -137,7 +140,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextShortIncompressibleInlines) {
 
   const auto info = sender()->sendText("short", topic);
 
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   EXPECT_EQ(header.stream_id, info.stream_id);
   EXPECT_TRUE(header.is_text);
   EXPECT_EQ(header.mime_type, "text/plain");
@@ -157,7 +161,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextShortCompressibleInlines) {
 
   (void)sender()->sendText(kShortCompressible, topic);
 
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, kShortCompressible.size());
   ASSERT_TRUE(collector.waitFor(1));
@@ -177,7 +182,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextLargeHighlyCompressibleStillInline
 
   (void)sender()->sendText(text, topic);
 
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, text.size()) << "total_length is the uncompressed length";
   ASSERT_TRUE(collector.waitFor(1));
@@ -194,7 +200,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextSomewhatCompressibleIsCompressedMu
 
   (void)sender()->sendText(text, topic);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, text.size());
   const auto sizes = chunkSizes(sniffer, header.stream_id);
@@ -219,7 +226,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextCompressFalseShortInlines) {
   opts.compress = false;
   (void)sender()->sendText(kShortCompressible, topic, opts);
 
-  (void)expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   ASSERT_TRUE(collector.waitFor(1));
   EXPECT_EQ(collector.only().content, kShortCompressible);
 }
@@ -236,7 +244,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextCompressFalseLargeIsUncompressedMu
   opts.compress = false;
   (void)sender()->sendText(text, topic, opts);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, kMtu, kMtu, 5'000}));
   EXPECT_EQ(chunkIndices(sniffer, header.stream_id), (std::vector<std::uint64_t>{0, 1, 2, 3}));
   EXPECT_EQ(sniffer.rawContent(header.stream_id), text) << "uncompressed chunks carry the text verbatim";
@@ -255,7 +264,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextWithAttachmentsNeverInlines) {
   opts.attached_stream_ids = {"att1"};
   (void)sender()->sendText(kShortCompressible, topic, opts);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(header.attached_stream_ids, std::vector<std::string>{"att1"});
   EXPECT_EQ(sniffer.chunks(header.stream_id).size(), 1U);
   ASSERT_TRUE(collector.waitFor(1));
@@ -273,7 +283,8 @@ TEST_F(DataStreamSendConformanceTest, SendTextEmptyIsSingleInlinePacket) {
 
   (void)sender()->sendText("", topic);
 
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, 0U);
   ASSERT_TRUE(collector.waitFor(1));
@@ -312,7 +323,8 @@ TEST_F(DataStreamSendConformanceTest, SendBytesShortIncompressibleInlines) {
 
   (void)sender()->sendBytes(payload, topic);
 
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   EXPECT_FALSE(header.is_text);
   ASSERT_TRUE(collector.waitFor(1));
   EXPECT_EQ(collector.only().content, fromBytes(payload));
@@ -334,7 +346,8 @@ TEST_F(DataStreamSendConformanceTest, SendBytesShortCompressibleInlinesAndReturn
   ASSERT_TRUE(info.size.has_value());
   EXPECT_EQ(*info.size, kShortCompressible.size());
   EXPECT_EQ(info.attributes.at("foo"), "bar");
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   EXPECT_EQ(header.stream_id, info.stream_id);
   EXPECT_EQ(header.name, "unknown");
   ASSERT_TRUE(collector.waitFor(1));
@@ -354,7 +367,8 @@ TEST_F(DataStreamSendConformanceTest, SendBytesLargeHighlyCompressibleInlines) {
 
   (void)sender()->sendBytes(toBytes(payload), topic);
 
-  const auto header = expectInline(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectInline(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, 50'000U) << "total_length is the pre-compression length";
   ASSERT_TRUE(collector.waitFor(1));
@@ -371,7 +385,8 @@ TEST_F(DataStreamSendConformanceTest, SendBytesSomewhatCompressibleIsCompressedM
 
   (void)sender()->sendBytes(toBytes(payload), topic);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_FALSE(header.is_text);
   const auto sizes = chunkSizes(sniffer, header.stream_id);
   ASSERT_GE(sizes.size(), 2U);
@@ -394,7 +409,8 @@ TEST_F(DataStreamSendConformanceTest, SendBytesCompressFalseLargeIsUncompressedM
   opts.compress = false;
   (void)sender()->sendBytes(toBytes(payload), topic, opts);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, kMtu, 10'000}));
   EXPECT_EQ(sniffer.rawContent(header.stream_id), payload);
   ASSERT_TRUE(collector.waitFor(1));
@@ -417,7 +433,8 @@ TEST_F(DataStreamSendConformanceTest, SendFileNeverInlinesAndCompresses) {
   const auto info = sender()->sendFile(file.path(), topic);
 
   EXPECT_EQ(info.name, "ones.bin") << "the name defaults to the file's name";
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, content.size());
   const auto sizes = chunkSizes(sniffer, header.stream_id);
@@ -442,7 +459,8 @@ TEST_F(DataStreamSendConformanceTest, SendFileUncompressedSplitsAtMtu) {
   opts.compress = false;
   (void)sender()->sendFile(file.path(), topic, opts);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   EXPECT_EQ(chunkSizes(sniffer, header.stream_id), (std::vector<std::size_t>{kMtu, 5'000}));
   EXPECT_EQ(chunkIndices(sniffer, header.stream_id), (std::vector<std::uint64_t>{0, 1}));
   EXPECT_EQ(sniffer.rawContent(header.stream_id), content);
@@ -461,7 +479,8 @@ TEST_F(DataStreamSendConformanceTest, SendFileIncompressibleCompressedExpands) {
 
   (void)sender()->sendFile(file.path(), topic);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   const auto sizes = chunkSizes(sniffer, header.stream_id);
   ASSERT_EQ(sizes.size(), 4U);
   EXPECT_EQ(sizes.front(), kMtu);
@@ -481,7 +500,8 @@ TEST_F(DataStreamSendConformanceTest, SendFileEmptyFile) {
 
   (void)sender()->sendFile(file.path(), topic);
 
-  const auto header = expectMultipacket(sniffer, topic);
+  RawHeader header;
+  ASSERT_TRUE(expectMultipacket(sniffer, topic, header));
   ASSERT_TRUE(header.total_length.has_value());
   EXPECT_EQ(*header.total_length, 0U);
   ASSERT_TRUE(collector.waitFor(1));

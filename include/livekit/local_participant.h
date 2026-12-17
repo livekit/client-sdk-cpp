@@ -96,13 +96,13 @@ public:
 
   /// @brief Send a complete text message as a data stream.
   ///
-  /// Blocks until the SDK reports the send complete. When every recipient
-  /// supports it, small messages go out as a single packet and the payload is
-  /// compressed (unless @c options.compress is false). Receivers get the
+  /// Small messages may use a single packet. Compression is enabled unless
+  /// @c options.compress is false. Receivers get the
   /// message through Room::registerTextStreamHandler() on @p topic.
   ///
-  /// @note Blocks the calling thread. Do not call this from a stream handler
-  ///       or a RoomDelegate callback: those run on the SDK's event thread,
+  /// @note Blocks on the calling thread until the SDK reports the send complete.
+  ///       Do not call this from a stream handler or a RoomDelegate callback:
+  ///       those run on the SDK's event thread,
   ///       and blocking it stalls room event delivery until the send
   ///       completes. Hand the work to another thread instead.
   /// @param text    UTF-8 text to send.
@@ -115,13 +115,13 @@ public:
 
   /// @brief Send a complete in-memory buffer as a byte data stream.
   ///
-  /// Blocks until the SDK reports the send complete. When every recipient
-  /// supports it, small payloads go out as a single packet and the payload is
-  /// compressed (unless @c options.compress is false). Receivers get the data
+  /// Small payloads may use a single packet. Compression is enabled unless
+  /// @c options.compress is false. Receivers get the data
   /// through Room::registerByteStreamHandler() on @p topic.
   ///
-  /// @note Blocks the calling thread. Do not call this from a stream handler
-  ///       or a RoomDelegate callback: those run on the SDK's event thread,
+  /// @note Blocks on the calling thread until the SDK reports the send complete.
+  ///       Do not call this from a stream handler or a RoomDelegate callback:
+  ///       those run on the SDK's event thread,
   ///       and blocking it stalls room event delivery until the send
   ///       completes. Hand the work to another thread instead.
   /// @param data    Bytes to send.
@@ -135,15 +135,16 @@ public:
 
   /// @brief Send a local file as a byte data stream.
   ///
-  /// The SDK reads the file itself (in this process). Blocks until the send
-  /// completes. When @c options.name is unset, the file's basename is used.
+  /// The SDK reads the file in this process. When @c options.name is unset,
+  /// the file's basename is used.
   /// When @c options.mime_type is unset, "application/octet-stream" is sent;
   /// set it to label the file's type.
   /// Consider setting @c options.compress to false for files that are
   /// already compressed, such as images.
   ///
-  /// @note Blocks the calling thread. Do not call this from a stream handler
-  ///       or a RoomDelegate callback: those run on the SDK's event thread,
+  /// @note Blocks on the calling thread until the SDK reports the send complete.
+  ///       Do not call this from a stream handler or a RoomDelegate callback:
+  ///       those run on the SDK's event thread,
   ///       and blocking it stalls room event delivery until the send
   ///       completes. Hand the work to another thread instead.
   /// @param path    Path of the file to send (UTF-8).
@@ -363,9 +364,10 @@ private:
   /// prune expired @c weak_ptr entries.
   mutable TrackMap published_tracks_by_sid_;
 
-  /// Marks the participant as disconnected so data stream sends fail fast in
-  /// C++ instead of reaching an FFI participant whose session is gone.
-  void markDisconnected() noexcept { disconnected_.store(true, std::memory_order_release); }
+  /// Room mirrors its connection state here while holding Room::lock_. The
+  /// atomic snapshot lets send paths check it without acquiring the room lock.
+  void setConnectionState(ConnectionState state) noexcept { connection_state_.store(state, std::memory_order_release); }
+  ConnectionState connectionState() const noexcept { return connection_state_.load(std::memory_order_acquire); }
 
   /// Returns the FFI handle id for a data stream operation, or throws
   /// DataStreamError if the participant can no longer send.
@@ -373,9 +375,8 @@ private:
 
   std::unordered_map<std::string, RpcHandler> rpc_handlers_;
 
-  /// Set once the room disconnects. Guarded by an atomic rather than
-  /// Room::lock_ so send paths never need the room lock.
-  std::atomic<bool> disconnected_{false};
+  /// Snapshot of Room::connectionState(); uses the same state enum.
+  std::atomic<ConnectionState> connection_state_{ConnectionState::Disconnected};
 
   /// Whether a blocking send from the SDK event thread has already been
   /// warned about, so the warning is logged once rather than per send.

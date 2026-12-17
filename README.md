@@ -226,9 +226,7 @@ token source helpers for endpoint, development token server, and custom backends
 - Dynamic token sourcing (literal, custom, endpoint, development token server, caching)
 - Receive remote audio/video tracks
 - Publish local audio/video tracks
-- Data tracks (low-level) and data streams (high-level): one-shot `sendText` /
-  `sendBytes` / `sendFile` with compression, incremental writers, and
-  per-topic stream handlers
+- Data tracks and data streams, including one-shot `sendText` messages
 - RPC between participants
 - End-to-end encryption (E2EE)
 - Hardware-accelerated codecs (via the underlying Rust SDK)
