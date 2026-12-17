@@ -1223,9 +1223,13 @@ void Room::onEvent(const FfiEvent& event) {
             }
           }
           const auto which_val = dp.value_case();
-          if (which_val == proto::DataPacketReceived::kUser && delegate_snapshot) {
-            const UserDataPacketEvent ev = userDataPacketFromProto(dp, rp);
-            delegate_snapshot->onUserPacketReceived(*this, ev);
+          if (which_val == proto::DataPacketReceived::kUser) {
+            // The event owns the FFI buffer even when no delegate consumes it.
+            const FfiHandle buffer_handle(static_cast<uintptr_t>(dp.user().data().handle().id()));
+            if (delegate_snapshot) {
+              const UserDataPacketEvent ev = userDataPacketFromProto(dp, rp);
+              delegate_snapshot->onUserPacketReceived(*this, ev);
+            }
           } else if (which_val == proto::DataPacketReceived::kSipDtmf && delegate_snapshot) {
             const SipDtmfReceivedEvent ev = sipDtmfFromProto(dp, rp);
             delegate_snapshot->onSipDtmfReceived(*this, ev);
