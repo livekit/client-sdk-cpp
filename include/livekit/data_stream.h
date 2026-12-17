@@ -27,6 +27,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "livekit/result.h"
@@ -86,8 +87,8 @@ struct SendTextOptions {
   /// Arbitrary key/value attributes sent with the stream header.
   std::map<std::string, std::string> attributes;
 
-  /// Identities of the participants that should receive the stream. Empty
-  /// means every participant in the room.
+  /// Identities of the remote participants that should receive the stream.
+  /// Empty means every remote participant in the room.
   std::vector<std::string> destination_identities;
 
   /// Stream id to use. A unique id is generated when unset.
@@ -131,8 +132,8 @@ struct SendByteOptions {
   /// Arbitrary key/value attributes sent with the stream header.
   std::map<std::string, std::string> attributes;
 
-  /// Identities of the participants that should receive the stream. Empty
-  /// means every participant in the room.
+  /// Identities of the remote participants that should receive the stream.
+  /// Empty means every remote participant in the room.
   std::vector<std::string> destination_identities;
 
   /// Stream id to use. A unique id is generated when unset.
@@ -163,13 +164,14 @@ struct SendByteOptions {
 ///
 /// These are the one-shot send options minus `compress`: an incremental
 /// stream's content is not known when it opens, so the SDK core never
-/// compresses it.
+/// compresses it. There is no declared total length either, which the SDK
+/// can only carry for byte streams; see StreamByteOptions::total_length.
 struct StreamTextOptions {
   /// Arbitrary key/value attributes sent with the stream header.
   std::map<std::string, std::string> attributes;
 
-  /// Identities of the participants that should receive the stream. Empty
-  /// means every participant in the room.
+  /// Identities of the remote participants that should receive the stream.
+  /// Empty means every remote participant in the room.
   std::vector<std::string> destination_identities;
 
   /// Stream id to use. A unique id is generated when unset.
@@ -195,10 +197,6 @@ struct StreamTextOptions {
   /// Identity to send as. Leave unset to send as the local participant;
   /// setting it requires the impersonation permission.
   std::optional<std::string> sender_identity;
-
-  // No total_length: the FFI's text stream options cannot carry a declared
-  // size, so one could not reach receivers. Byte streams can; see
-  // StreamByteOptions::total_length.
 };
 
 /// @brief Options for an incremental byte stream.
@@ -213,8 +211,8 @@ struct StreamByteOptions {
   /// Arbitrary key/value attributes sent with the stream header.
   std::map<std::string, std::string> attributes;
 
-  /// Identities of the participants that should receive the stream. Empty
-  /// means every participant in the room.
+  /// Identities of the remote participants that should receive the stream.
+  /// Empty means every remote participant in the room.
   std::vector<std::string> destination_identities;
 
   /// Stream id to use. A unique id is generated when unset.
@@ -615,7 +613,7 @@ protected:
   /// @param size Payload size.
   /// @param closed_message Message thrown if the writer is already closed.
   /// @throws DataStreamError on error.
-  void writePayload(const char* data, std::size_t size, const char* closed_message);
+  void writePayload(const char* data, std::size_t size, std::string_view closed_message);
 
 private:
   friend class detail::StreamWriterRegistry;
@@ -681,6 +679,10 @@ public:
 
   /// @brief Metadata associated with this stream.
   /// @return Stream metadata; updated with the SDK core's info once opened.
+  /// @warning The stream opens lazily, so the first write() or close()
+  ///          replaces this with the metadata the SDK core assigned. Don't
+  ///          call this concurrently with write() or close().
+  /// @return Stream metadata.
   const TextStreamInfo& info() const noexcept { return info_; }
 
 private:
@@ -738,6 +740,10 @@ public:
 
   /// @brief Metadata associated with this stream.
   /// @return Stream metadata; updated with the SDK core's info once opened.
+  /// @warning The stream opens lazily, so the first write() or close()
+  ///          replaces this with the metadata the SDK core assigned. Don't
+  ///          call this concurrently with write() or close().
+  /// @return Stream metadata.
   const ByteStreamInfo& info() const noexcept { return info_; }
 
 private:

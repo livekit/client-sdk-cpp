@@ -471,7 +471,8 @@ BaseStreamWriter::~BaseStreamWriter() {
       (void)FfiClient::instance().byteStreamCloseAsync(handle, std::nullopt, {});
     }
   } catch (const std::exception& e) {
-    LK_LOG_DEBUG("Stream writer {} could not be closed on destruction: {}", stream_id_, e.what());
+    LK_LOG_WARN("Stream writer {} could not be closed on destruction, so receivers may wait for its end: {}",
+                stream_id_, e.what());
     (void)dropFfiHandle(handle);
   } catch (...) {
     (void)dropFfiHandle(handle);
@@ -516,6 +517,27 @@ void warnIfOnCallbackThread(const char* operation) {
         "Write from a separate thread instead.",
         operation);
   });
+}
+
+} // namespace
+
+namespace {
+
+/// Runs a writer operation, reporting every expected failure as
+/// DataStreamError.
+///
+/// Only the FFI callbacks raise DataStreamError on their own. A request that
+/// fails to reach the SDK core throws std::runtime_error out of sendRequest(),
+/// which would otherwise escape past callers catching the documented type.
+template <typename Fn>
+void writerOpOrThrowDataStreamError(Fn&& fn) {
+  try {
+    fn();
+  } catch (const DataStreamError&) {
+    throw;
+  } catch (const std::exception& e) {
+    throw DataStreamError(e.what());
+  }
 }
 
 } // namespace
@@ -630,10 +652,10 @@ void BaseStreamWriter::openLocked() {
 
 void BaseStreamWriter::open() {
   const std::scoped_lock<std::mutex> op(op_mutex_);
-  openLocked();
+  writerOpOrThrowDataStreamError([this] { openLocked(); });
 }
 
-void BaseStreamWriter::writePayload(const char* data, std::size_t size, const char* closed_message) {
+void BaseStreamWriter::writePayload(const char* data, std::size_t size, std::string_view closed_message) {
   warnIfOnCallbackThread("BaseStreamWriter::write");
   const std::scoped_lock<std::mutex> op(op_mutex_);
   if (closed_) {
@@ -641,32 +663,37 @@ void BaseStreamWriter::writePayload(const char* data, std::size_t size, const ch
     if (participant_gone_) {
       throwNotConnected();
     }
-    throw DataStreamError(closed_message);
+    throw DataStreamError(std::string(closed_message));
   }
   if (size == 0) {
     return;
   }
-  openLocked();
+  writerOpOrThrowDataStreamError([&] {
+    openLocked();
 
-  std::uint64_t handle = 0;
-  {
-    const std::scoped_lock<std::mutex> lock(state_mutex_);
-    if (participant_gone_) {
-      throwNotConnected();
+    std::uint64_t handle = 0;
+    {
+      const std::scoped_lock<std::mutex> lock(state_mutex_);
+      if (participant_gone_) {
+        throwNotConnected();
+      }
+      handle = writer_handle_;
     }
-    handle = writer_handle_;
-  }
-  // Wait for each write before the next one: the SDK core runs every write
-  // request as its own task, so unawaited writes could reorder or land after
-  // the trailer.
-  if (kind_ == StreamKind::kText) {
-    FfiClient::instance().textStreamWriteAsync(handle, std::string(data, size)).get();
-  } else {
-    FfiClient::instance().byteStreamWriteAsync(handle, reinterpret_cast<const std::uint8_t*>(data), size).get();
-  }
+    // Wait for each write before the next one: the SDK core runs every write
+    // request as its own task, so unawaited writes could reorder or land after
+    // the trailer.
+    if (kind_ == StreamKind::kText) {
+      FfiClient::instance().textStreamWriteAsync(handle, std::string(data, size)).get();
+    } else {
+      FfiClient::instance().byteStreamWriteAsync(handle, reinterpret_cast<const std::uint8_t*>(data), size).get();
+    }
+  });
 }
 
 void BaseStreamWriter::closeLocked(const std::string& reason, const std::map<std::string, std::string>& attributes) {
+  // Opening is lazy, so a writer closed without a write has no stream yet.
+  // Open it here, so receivers still see the stream and its close attributes
+  // rather than nothing at all.
   openLocked();
   // close consumes the handle; it must not be dropped afterwards.
   const std::uint64_t handle = takeHandle();
@@ -704,7 +731,7 @@ void BaseStreamWriter::close(const std::string& reason, const std::map<std::stri
   if (closed_.exchange(true)) {
     throw DataStreamError("Stream already closed");
   }
-  closeLocked(reason, attributes);
+  writerOpOrThrowDataStreamError([&] { closeLocked(reason, attributes); });
 }
 
 void BaseStreamWriter::ensureHeaderSent() { open(); }
