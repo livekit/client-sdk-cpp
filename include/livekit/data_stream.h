@@ -84,7 +84,10 @@ enum class TextStreamOperationType {
 /// topic is a parameter of the send call. Incremental text streams take their
 /// own options type, since the applicable fields differ.
 struct SendTextOptions {
-  /// Arbitrary key/value attributes sent with the stream header.
+  /// Arbitrary key/value attributes sent with the stream header. They are
+  /// application-defined; see
+  /// https://docs.livekit.io/transport/data/text-streams/ for how the other SDKs
+  /// use them.
   std::map<std::string, std::string> attributes;
 
   /// Identities of the remote participants that should receive the stream.
@@ -129,7 +132,10 @@ struct SendTextOptions {
 /// call. Incremental byte streams take their own options type, since the
 /// applicable fields differ.
 struct SendByteOptions {
-  /// Arbitrary key/value attributes sent with the stream header.
+  /// Arbitrary key/value attributes sent with the stream header. They are
+  /// application-defined; see
+  /// https://docs.livekit.io/transport/data/byte-streams/ for how the other SDKs
+  /// use them.
   std::map<std::string, std::string> attributes;
 
   /// Identities of the remote participants that should receive the stream.
@@ -167,7 +173,10 @@ struct SendByteOptions {
 /// compresses it. There is no declared total length either, which the SDK
 /// can only carry for byte streams; see StreamByteOptions::total_length.
 struct StreamTextOptions {
-  /// Arbitrary key/value attributes sent with the stream header.
+  /// Arbitrary key/value attributes sent with the stream header. They are
+  /// application-defined; see
+  /// https://docs.livekit.io/transport/data/text-streams/ for how the other SDKs
+  /// use them.
   std::map<std::string, std::string> attributes;
 
   /// Identities of the remote participants that should receive the stream.
@@ -208,7 +217,10 @@ struct StreamTextOptions {
 /// stream's content is not known when it opens, so the core never compresses
 /// it) plus `total_length`, which only an incremental stream needs to declare.
 struct StreamByteOptions {
-  /// Arbitrary key/value attributes sent with the stream header.
+  /// Arbitrary key/value attributes sent with the stream header. They are
+  /// application-defined; see
+  /// https://docs.livekit.io/transport/data/byte-streams/ for how the other SDKs
+  /// use them.
   std::map<std::string, std::string> attributes;
 
   /// Identities of the remote participants that should receive the stream.
