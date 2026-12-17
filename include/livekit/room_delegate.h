@@ -174,36 +174,6 @@ public:
   // Data streams
   // ------------------------------------------------------------------
 
-  /// Called when a data stream header is received.
-  /// @deprecated Never invoked. The SDK consumes incoming streams through the
-  ///             FFI's reader handles, so the low-level packet events this
-  ///             reported are no longer surfaced. Register a handler with
-  ///             Room::registerTextStreamHandler() or
-  ///             Room::registerByteStreamHandler() instead.
-  [[deprecated(
-      "onDataStreamHeaderReceived is never invoked; use Room::registerTextStreamHandler / registerByteStreamHandler")]]
-  virtual void onDataStreamHeaderReceived(Room&, const DataStreamHeaderReceivedEvent&) {}
-
-  /// Called when a data stream chunk is received.
-  /// @deprecated Never invoked. The SDK consumes incoming streams through the
-  ///             FFI's reader handles, so the low-level packet events this
-  ///             reported are no longer surfaced. Register a handler with
-  ///             Room::registerTextStreamHandler() or
-  ///             Room::registerByteStreamHandler() instead.
-  [[deprecated(
-      "onDataStreamChunkReceived is never invoked; use Room::registerTextStreamHandler / registerByteStreamHandler")]]
-  virtual void onDataStreamChunkReceived(Room&, const DataStreamChunkReceivedEvent&) {}
-
-  /// Called when a data stream trailer is received.
-  /// @deprecated Never invoked. The SDK consumes incoming streams through the
-  ///             FFI's reader handles, so the low-level packet events this
-  ///             reported are no longer surfaced. Register a handler with
-  ///             Room::registerTextStreamHandler() or
-  ///             Room::registerByteStreamHandler() instead.
-  [[deprecated(
-      "onDataStreamTrailerReceived is never invoked; use Room::registerTextStreamHandler / registerByteStreamHandler")]]
-  virtual void onDataStreamTrailerReceived(Room&, const DataStreamTrailerReceivedEvent&) {}
-
   /// Called when a data channel's buffered amount falls below its low threshold.
   virtual void onDataChannelBufferedAmountLowThresholdChanged(
       Room&, const DataChannelBufferedAmountLowThresholdChangedEvent&) {}
