@@ -542,8 +542,6 @@ protected:
 
   enum class StreamKind { kUnknown, kText, kByte };
 
-  LocalParticipant& local_participant_;
-
   // Public-ish metadata (mirrors BaseStreamInfo, but kept simple here)
   std::string stream_id_;
   std::string mime_type_;

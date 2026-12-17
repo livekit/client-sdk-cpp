@@ -431,8 +431,7 @@ BaseStreamWriter::BaseStreamWriter(LocalParticipant& local_participant, std::str
                                    std::map<std::string, std::string> attributes, std::string stream_id,
                                    std::optional<std::size_t> total_size, std::string mime_type,
                                    std::vector<std::string> destination_identities, std::string sender_identity)
-    : local_participant_(local_participant),
-      stream_id_(stream_id.empty() ? generateRandomId() : std::move(stream_id)),
+    : stream_id_(stream_id.empty() ? generateRandomId() : std::move(stream_id)),
       mime_type_(std::move(mime_type)),
       topic_(std::move(topic)),
       timestamp_ms_(
@@ -444,7 +443,7 @@ BaseStreamWriter::BaseStreamWriter(LocalParticipant& local_participant, std::str
       sender_identity_(std::move(sender_identity)),
       registry_(local_participant.stream_writers_) {
   if (sender_identity_.empty()) {
-    sender_identity_ = local_participant_.identity();
+    sender_identity_ = local_participant.identity();
   }
   if (!registry_->add(this)) {
     // Created after the room disconnected: usable only to fail cleanly.
