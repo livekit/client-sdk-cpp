@@ -78,7 +78,6 @@ All `RoomDelegate` callbacks and stream handler callbacks (e.g., `registerTextSt
 | `LocalDataTrack::tryPush` | No | Thin `sendRequest` wrapper with no internal synchronization. |
 | `TextStreamReader` / `ByteStreamReader` | Yes | Read on an application thread. Do not access `info()` concurrently with reading. See `include/livekit/data_stream.h` for consumption rules. |
 | `LocalParticipant::sendText` / `sendBytes` / `sendFile` | Yes | Independent async FFI requests; each call blocks its caller until its own callback arrives. They throw `DataStreamError` once the room has disconnected rather than reaching the FFI. |
-| `TextStreamWriter` / `ByteStreamWriter` | Serialized | `write()` is serialized by an internal `write_mutex_`. |
 
 ### Directory Layout
 Be sure to update the directory layout in this file if the directory layout changes.

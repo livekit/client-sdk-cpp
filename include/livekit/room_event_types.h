@@ -626,33 +626,6 @@ struct TokenRefreshedEvent {
 /// Fired when the room has reached end-of-stream (no more events).
 struct RoomEosEvent {};
 
-/// Fired when a data stream header is received.
-struct DataStreamHeaderReceivedEvent {
-  /// Identity of the participant that sent the stream.
-  std::string participant_identity;
-
-  /// Parsed header data.
-  DataStreamHeaderData header;
-};
-
-/// Fired when a data stream chunk is received.
-struct DataStreamChunkReceivedEvent {
-  /// Identity of the participant that sent the stream.
-  std::string participant_identity;
-
-  /// Chunk payload and metadata.
-  DataStreamChunkData chunk;
-};
-
-/// Fired when a data stream trailer is received.
-struct DataStreamTrailerReceivedEvent {
-  /// Identity of the participant that sent the stream.
-  std::string participant_identity;
-
-  /// Trailer metadata describing the stream termination.
-  DataStreamTrailerData trailer;
-};
-
 /// Fired when a data channel's buffered amount falls below its low threshold.
 struct DataChannelBufferedAmountLowThresholdChangedEvent {
   /// Data channel kind (reliable or lossy).
