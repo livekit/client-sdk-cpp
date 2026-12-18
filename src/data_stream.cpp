@@ -18,8 +18,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 
 #include "ffi_client.h"
 #include "livekit/local_participant.h"
@@ -29,6 +33,12 @@
 namespace livekit {
 
 namespace {
+
+void validateReaderState(const void* state, std::string_view reader_name) {
+  if (state == nullptr) {
+    throw DataStreamError(std::string(reader_name) + " used after its state was released");
+  }
+}
 
 std::string generateRandomId(std::size_t bytes = 16) {
   static thread_local std::mt19937_64 rng{std::random_device{}()};
@@ -58,17 +68,10 @@ std::vector<std::string> splitUtf8(const std::string& s, std::size_t max_bytes) 
   while (i < n) {
     std::size_t end = std::min(i + max_bytes, n);
 
-    // If end points into a UTF-8 continuation byte, walk back to a lead byte.
-    // NOTE: end is an index into the string; ensure end < n before indexing.
+    // Only an interior boundary can split a code point; n already includes
+    // the complete final character.
     while (end > i && end < n && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) {
       --end;
-    }
-    // If end==n, we may still have landed on a continuation byte due to min().
-    while (end > i && end == n && (static_cast<unsigned char>(s[end - 1]) & 0xC0) == 0x80) {
-      // Walk back until we hit a lead byte boundary.
-      // This isn't perfect but is consistent with your earlier intent.
-      --end;
-      // If we backed up too far, fall through to fallback.
     }
 
     if (end == i) {
@@ -97,43 +100,133 @@ void fillBaseInfo(BaseStreamInfo& dst, const std::string& stream_id, const std::
 } // namespace
 
 // =====================================================================
+// Errors
+// =====================================================================
+
+DataStreamError::DataStreamError(const std::string& message) : std::runtime_error(message) {}
+
+// =====================================================================
 // Reader implementation
 // =====================================================================
 
-TextStreamReader::TextStreamReader(TextStreamInfo info) : info_(std::move(info)) {}
+namespace {
 
-void TextStreamReader::onChunkUpdate(const std::string& text) {
-  {
-    const std::scoped_lock<std::mutex> lock(mutex_);
-    if (closed_) {
-      return;
+/// Shared state for TextStreamReader / ByteStreamReader.
+///
+/// The FFI callback thread pushes chunks and the end-of-stream marker; a user
+/// thread pops them. Final attributes are merged into the reader's info on the
+/// reading thread so info() is never mutated behind a single-threaded reader.
+template <typename Chunk>
+class ReaderState {
+public:
+  void push(Chunk chunk) {
+    {
+      const std::scoped_lock<std::mutex> lock(mutex_);
+      if (ended_ || closed_) {
+        return;
+      }
+      queue_.push_back(std::move(chunk));
     }
-    queue_.push_back(text);
+    cv_.notify_one();
   }
-  cv_.notify_one();
+
+  void end(const std::map<std::string, std::string>& attributes, std::optional<std::string> error) {
+    {
+      const std::scoped_lock<std::mutex> lock(mutex_);
+      if (ended_) {
+        return;
+      }
+      ended_ = true;
+      end_attributes_ = attributes;
+      error_ = std::move(error);
+    }
+    cv_.notify_all();
+  }
+
+  void close() {
+    {
+      const std::scoped_lock<std::mutex> lock(mutex_);
+      closed_ = true;
+      queue_.clear();
+    }
+    cv_.notify_all();
+  }
+
+  /// Pops the next chunk into @p out. Returns false at the end of the stream.
+  /// Throws DataStreamError once the queue is drained if the stream failed.
+  template <typename Info>
+  bool next(Chunk& out, Info& info, std::string_view reader_name) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!closed_ && !ended_ && queue_.empty() && isOnFfiCallbackThread()) {
+      // Warn once per reader type rather than once per reader: this is a
+      // programming error in the caller, and there is one reader per incoming
+      // stream, so a per-reader flag would repeat the same advice forever.
+      static std::once_flag warned;
+      std::call_once(warned, [reader_name] {
+        LK_LOG_WARN(
+            "{}::readNext called on the SDK event thread; this blocks event delivery and can deadlock. "
+            "Read from a separate thread instead.",
+            reader_name);
+      });
+    }
+    cv_.wait(lock, [this] { return closed_ || ended_ || !queue_.empty(); });
+
+    if (closed_) {
+      return false;
+    }
+    if (!queue_.empty()) {
+      out = std::move(queue_.front());
+      queue_.pop_front();
+      return true;
+    }
+
+    // Ended and drained.
+    if (!attributes_merged_) {
+      attributes_merged_ = true;
+      for (const auto& kv : end_attributes_) {
+        info.attributes[kv.first] = kv.second;
+      }
+    }
+    if (error_) {
+      throw DataStreamError(*error_);
+    }
+    return false;
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<Chunk> queue_;
+  std::map<std::string, std::string> end_attributes_;
+  std::optional<std::string> error_;
+  bool ended_ = false;
+  bool closed_ = false;
+  bool attributes_merged_ = false;
+};
+
+} // namespace
+
+struct TextStreamReader::Impl : ReaderState<std::string> {};
+struct ByteStreamReader::Impl : ReaderState<std::vector<std::uint8_t>> {};
+
+TextStreamReader::TextStreamReader(TextStreamInfo info) : info_(std::move(info)), impl_(std::make_unique<Impl>()) {}
+
+TextStreamReader::~TextStreamReader() = default;
+
+void TextStreamReader::onChunkReceived(std::string text) {
+  validateReaderState(impl_.get(), "TextStreamReader");
+  impl_->push(std::move(text));
 }
 
-void TextStreamReader::onStreamClose(const std::map<std::string, std::string>& trailer_attrs) {
-  {
-    const std::scoped_lock<std::mutex> lock(mutex_);
-    for (const auto& kv : trailer_attrs) {
-      info_.attributes[kv.first] = kv.second;
-    }
-    closed_ = true;
-  }
-  cv_.notify_all();
+void TextStreamReader::onStreamEnded(const std::map<std::string, std::string>& attributes,
+                                     std::optional<std::string> error) {
+  validateReaderState(impl_.get(), "TextStreamReader");
+  impl_->end(attributes, std::move(error));
 }
 
 bool TextStreamReader::readNext(std::string& out) {
-  std::unique_lock<std::mutex> lock(mutex_);
-  cv_.wait(lock, [this] { return !queue_.empty() || closed_; });
-
-  if (!queue_.empty()) {
-    out = std::move(queue_.front());
-    queue_.pop_front();
-    return true;
-  }
-  return false; // closed_ and empty
+  validateReaderState(impl_.get(), "TextStreamReader");
+  return impl_->next(out, info_, "TextStreamReader");
 }
 
 std::string TextStreamReader::readAll() {
@@ -145,40 +238,43 @@ std::string TextStreamReader::readAll() {
   return result;
 }
 
-ByteStreamReader::ByteStreamReader(ByteStreamInfo info) : info_(std::move(info)) {}
-
-void ByteStreamReader::onChunkUpdate(const std::vector<std::uint8_t>& bytes) {
-  {
-    const std::scoped_lock<std::mutex> lock(mutex_);
-    if (closed_) {
-      return;
-    }
-    queue_.push_back(bytes);
-  }
-  cv_.notify_one();
+void TextStreamReader::close() {
+  validateReaderState(impl_.get(), "TextStreamReader");
+  impl_->close();
 }
 
-void ByteStreamReader::onStreamClose(const std::map<std::string, std::string>& trailer_attrs) {
-  {
-    const std::scoped_lock<std::mutex> lock(mutex_);
-    for (const auto& kv : trailer_attrs) {
-      info_.attributes[kv.first] = kv.second;
-    }
-    closed_ = true;
-  }
-  cv_.notify_all();
+ByteStreamReader::ByteStreamReader(ByteStreamInfo info) : info_(std::move(info)), impl_(std::make_unique<Impl>()) {}
+
+ByteStreamReader::~ByteStreamReader() = default;
+
+void ByteStreamReader::onChunkReceived(std::vector<std::uint8_t> bytes) {
+  validateReaderState(impl_.get(), "ByteStreamReader");
+  impl_->push(std::move(bytes));
+}
+
+void ByteStreamReader::onStreamEnded(const std::map<std::string, std::string>& attributes,
+                                     std::optional<std::string> error) {
+  validateReaderState(impl_.get(), "ByteStreamReader");
+  impl_->end(attributes, std::move(error));
 }
 
 bool ByteStreamReader::readNext(std::vector<std::uint8_t>& out) {
-  std::unique_lock<std::mutex> lock(mutex_);
-  cv_.wait(lock, [this] { return !queue_.empty() || closed_; });
+  validateReaderState(impl_.get(), "ByteStreamReader");
+  return impl_->next(out, info_, "ByteStreamReader");
+}
 
-  if (!queue_.empty()) {
-    out = std::move(queue_.front());
-    queue_.pop_front();
-    return true;
+std::vector<std::uint8_t> ByteStreamReader::readAll() {
+  std::vector<std::uint8_t> result;
+  std::vector<std::uint8_t> chunk;
+  while (readNext(chunk)) {
+    result.insert(result.end(), chunk.begin(), chunk.end());
   }
-  return false;
+  return result;
+}
+
+void ByteStreamReader::close() {
+  validateReaderState(impl_.get(), "ByteStreamReader");
+  impl_->close();
 }
 
 // =====================================================================
