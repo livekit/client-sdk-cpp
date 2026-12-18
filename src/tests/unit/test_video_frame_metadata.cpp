@@ -165,6 +165,71 @@ TEST(TrackPublishOptionsTest, VideoEncoderBackendRoundTrip) {
   EXPECT_EQ(*round_trip.video_encoder, VideoEncoderBackend::PreEncoded);
 }
 
+TEST(TrackPublishOptionsTest, FecIsOmittedFromProtoByDefault) {
+  const TrackPublishOptions options;
+
+  const proto::TrackPublishOptions proto_options = toProto(options);
+  EXPECT_FALSE(proto_options.has_fec());
+  EXPECT_FALSE(fromProto(proto_options).fec.has_value());
+}
+
+TEST(TrackPublishOptionsTest, FecRoundTrip) {
+  TrackPublishOptions options;
+  options.simulcast = false;
+  options.fec = FecProtection{FecProtectionMode::Fixed, FecProtectionLevel::Medium};
+
+  const proto::TrackPublishOptions proto_options = toProto(options);
+  ASSERT_TRUE(proto_options.has_fec());
+  EXPECT_EQ(proto_options.fec().mode(), proto::FecProtectionMode::FEC_MODE_FIXED);
+  EXPECT_EQ(proto_options.fec().level(), proto::FecProtectionLevel::FEC_LEVEL_MEDIUM);
+
+  const TrackPublishOptions round_trip = fromProto(proto_options);
+  ASSERT_TRUE(round_trip.fec.has_value());
+  EXPECT_EQ(round_trip.fec->mode, FecProtectionMode::Fixed);
+  EXPECT_EQ(round_trip.fec->level, FecProtectionLevel::Medium);
+}
+
+TEST(FecProtectionTest, ModesAndLevelsMapToProto) {
+  const struct {
+    FecProtection protection;
+    proto::FecProtectionMode mode;
+    proto::FecProtectionLevel level;
+  } cases[] = {
+      {{FecProtectionMode::Disabled, FecProtectionLevel::Unspecified},
+       proto::FecProtectionMode::FEC_MODE_DISABLED,
+       proto::FecProtectionLevel::FEC_LEVEL_UNSPECIFIED},
+      {{FecProtectionMode::Adaptive, FecProtectionLevel::Unspecified},
+       proto::FecProtectionMode::FEC_MODE_ADAPTIVE,
+       proto::FecProtectionLevel::FEC_LEVEL_UNSPECIFIED},
+      {{FecProtectionMode::Fixed, FecProtectionLevel::High},
+       proto::FecProtectionMode::FEC_MODE_FIXED,
+       proto::FecProtectionLevel::FEC_LEVEL_HIGH},
+      {{FecProtectionMode::Minimum, FecProtectionLevel::Low},
+       proto::FecProtectionMode::FEC_MODE_MINIMUM,
+       proto::FecProtectionLevel::FEC_LEVEL_LOW},
+  };
+
+  for (const auto& c : cases) {
+    const proto::FecProtection proto_fec = toProto(c.protection);
+    EXPECT_EQ(proto_fec.mode(), c.mode);
+    EXPECT_EQ(proto_fec.level(), c.level);
+
+    const FecProtection round_trip = fromProto(proto_fec);
+    EXPECT_EQ(round_trip.mode, c.protection.mode);
+    EXPECT_EQ(round_trip.level, c.protection.level);
+  }
+}
+
+TEST(FecProtectionTest, DefaultsToDisabled) {
+  const FecProtection protection;
+  EXPECT_EQ(protection.mode, FecProtectionMode::Disabled);
+  EXPECT_EQ(protection.level, FecProtectionLevel::Unspecified);
+
+  const FecProtection from_empty = fromProto(proto::FecProtection{});
+  EXPECT_EQ(from_empty.mode, FecProtectionMode::Disabled);
+  EXPECT_EQ(from_empty.level, FecProtectionLevel::Unspecified);
+}
+
 TEST(TrackPublishOptionsTest, DeprecatedPacketTrailerFeaturesAreMerged) {
   TrackPublishOptions options;
 

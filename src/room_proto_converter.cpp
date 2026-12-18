@@ -378,6 +378,7 @@ proto::RoomOptions toProto(const RoomOptions& in, const DataStreamOptions& data_
   if (in.connect_timeout) {
     out.set_connect_timeout_ms(static_cast<std::uint64_t>(in.connect_timeout->count()));
   }
+  out.set_flex_fec(in.flex_fec);
   if (in.other_sdks) {
     out.set_other_sdks(*in.other_sdks);
   }
@@ -410,6 +411,22 @@ VideoEncodingOptions fromProto(const proto::VideoEncoding& in) {
   VideoEncodingOptions out;
   out.max_bitrate = in.max_bitrate();
   out.max_framerate = in.max_framerate();
+  return out;
+}
+
+// FecProtectionMode and FecProtectionLevel share their numeric values with the
+// proto enums, which match livekit.FECProtectionMode / FECProtectionLevel.
+proto::FecProtection toProto(const FecProtection& in) {
+  proto::FecProtection msg;
+  msg.set_mode(static_cast<proto::FecProtectionMode>(in.mode));
+  msg.set_level(static_cast<proto::FecProtectionLevel>(in.level));
+  return msg;
+}
+
+FecProtection fromProto(const proto::FecProtection& in) {
+  FecProtection out;
+  out.mode = static_cast<FecProtectionMode>(in.mode());
+  out.level = static_cast<FecProtectionLevel>(in.level());
   return out;
 }
 
@@ -450,6 +467,9 @@ proto::TrackPublishOptions toProto(const TrackPublishOptions& in) {
   }
   if (in.degradation_preference) {
     msg.set_degradation_preference(static_cast<proto::DegradationPreference>(*in.degradation_preference));
+  }
+  if (in.fec) {
+    msg.mutable_fec()->CopyFrom(toProto(*in.fec));
   }
   return msg;
 }
@@ -493,6 +513,9 @@ TrackPublishOptions fromProto(const proto::TrackPublishOptions& in) {
   out.packet_trailer_features = frame_metadata_features;
   if (in.has_degradation_preference()) {
     out.degradation_preference = static_cast<DegradationPreference>(in.degradation_preference());
+  }
+  if (in.has_fec()) {
+    out.fec = fromProto(in.fec());
   }
   return out;
 }

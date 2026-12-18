@@ -19,6 +19,7 @@
 #include "ffi.pb.h"
 #include "ffi_client.h"
 #include "lk_log.h"
+#include "room_proto_converter.h"
 #include "track_proto_converter.h"
 
 namespace livekit {
@@ -161,6 +162,28 @@ bool RemoteTrackPublication::setVideoDimensions(const std::uint32_t width, const
   requested_height_ = height;
   video_preference_ = VideoPreference::DIMENSIONS;
   video_quality_ = VideoQuality::HIGH;
+  return true;
+}
+
+bool RemoteTrackPublication::setFecProtection(const FecProtection& protection) {
+  if (kind() != TrackKind::KIND_VIDEO) {
+    LK_LOG_WARN("RemoteTrackPublication::setFecProtection ignored for non-video publication {}", sid());
+    return false;
+  }
+  if (ffiHandleId() == 0) {
+    throw std::runtime_error("RemoteTrackPublication::setFecProtection: invalid FFI handle");
+  }
+
+  proto::FfiRequest req;
+  auto* msg = req.mutable_set_remote_track_publication_fec_protection();
+  msg->set_track_publication_handle(static_cast<std::uint64_t>(ffiHandleId()));
+  msg->mutable_protection()->CopyFrom(toProto(protection));
+
+  const proto::FfiResponse resp = FfiClient::instance().sendRequest(req);
+  if (!resp.has_set_remote_track_publication_fec_protection()) {
+    throw std::runtime_error(
+        "RemoteTrackPublication::setFecProtection: FFI response missing FEC protection update result");
+  }
   return true;
 }
 
