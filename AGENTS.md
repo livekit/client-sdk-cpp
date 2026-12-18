@@ -413,60 +413,9 @@ When adding new client facing functionality, add benchmarking to understand the 
 
 ### CI Workflow Structure
 
-`ci.yml` is the PR-review aggregator. It computes path changes once with
-`dorny/paths-filter` and conditionally calls reusable workflows for the
-expensive stages. Manual `workflow_dispatch` runs intentionally opt back into
-all filtered stages; normal pull requests and pushes use the path filters.
-
-
-- `.github/workflows/ci.yml` — Top-level PR/push/manual aggregator and path
-  filter owner.
-- `.github/workflows/builds.yml` — Reusable SDK and example-collection build
-  matrix. Each platform job builds and uploads the standard SDK, validating its
-  installed bundle only on `main`, then enables capture in the same CMake tree
-  and produces a separate capture bundle. Save the Cargo target cache only
-  after both builds complete.
-- `.github/workflows/tests.yml` — Reusable unit/integration test matrix.
-  Each platform job builds a standard SDK (validating its installed bundle only
-  on `main`), then rebuilds with capture enabled and runs the complete test
-  suite once.
-  Capture bundle packaging runs on `main` and in nightly tests. Nightly tests
-  also check singleton and pair variants on Ubuntu 24.04 x64, macOS arm64, and
-  Windows x64.
-  The build, test, and release jobs use the shared actions under
-  `.github/actions/`; keep platform-specific build and bundle checks there.
-- `.github/workflows/cpp-tools.yml` — Reusable SDK-specific `clang-format` and
-  `clang-tidy` workflow. It prepares the build environment and invokes the
-  project wrappers backed by the shared `cpp-tools` scripts.
-- `.github/workflows/docs.yml` — Reusable Doxygen generation, artifact
-  validation and deployment to S3 and CloudFront. CI also uses this workflow
-  to check deploy credentials on trusted `main` pushes.
-- `.github/workflows/release-pr.yml` — Verwalter release PRs for the
-  `livekit-sdk` package on pushes to `main`.
-- `.github/workflows/pre-release.yml` — Manually request a Verwalter release
-  candidate PR against the selected branch. Merging it publishes a prerelease.
-- `.github/workflows/release.yml` — Builds standard and capture bundles
-  from the release PR merge commit, runs the standard bundle and both symbol
-  leak checks, and validates docs. Verwalter provides the version and release
-  type, publishes the archives listed in `verwalter.toml`, and verifies them.
-  Both release types include a docs ZIP. After verifying a stable release
-  from the default branch, it calls `docs.yml` again to deploy the same
-  artifact. See `RELEASING.md`.
-- `.github/workflows/rust-release-check.yml` — Reusable check that the pinned
- `client-sdk-rust` submodule commit maps to a published release. Gated by the
- `rust_submodule` path filter so it only runs on a submodule bump, runs in
- parallel, and is intentionally not a dependency of `builds`/`tests` so
- developer iteration against an unreleased Rust commit still gets build
- feedback.
-- `.github/workflows/license_check.yml` — Cheap license check, run on every CI
-  invocation.
-
-The `tests.yml` e2e jobs consume two external, pinned composite actions:
-`livekit/dev-server-action` (local `livekit-server`) and
-`livekit/token-server-action` (a real `/createToken` endpoint used by
-`TokenSourceEndpointConnectTest`). Both are referenced by commit SHA. The token
-server action lives in its own repo on purpose — it is general-purpose like
-`dev-server-action` and is not bundled here.
+Read `.github/workflows` for current workflows and trigger behavior.
+See `docs/RELEASING.md` for release workflow specific using 
+[Verwalter](https://github.com/livekit/verwalter).
 
 When adding or renaming files that affect a CI stage, update the matching
 `ci.yml` `changes` filter in the same PR. For example, new build scripts,

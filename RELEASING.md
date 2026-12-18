@@ -23,8 +23,8 @@ for common commands.
 ## Stable release
 
 1. Review the proposed [version](VERSION) and changelog in the `release/main`
-   PR. To correct a release note, update its changeset on `main`. Verwalter
-   regenerates the PR on each push.
+   PR. To correct a release note, open a small PR against main editing the existing changeset. 
+   Verwalter regenerates the PR on each push.
 2. Merge the PR and follow **Release SDK** in GitHub Actions. Once the builds
    and docs pass, Verwalter creates the `v<version>` tag, attaches the archives
    to a draft, and publishes it automatically.
