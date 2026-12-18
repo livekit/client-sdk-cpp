@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "livekit/result.h"
 #include "livekit/visibility.h"
 
 namespace livekit {
@@ -45,7 +46,7 @@ constexpr std::size_t kStreamChunkSize = 15'000; // 15 KB
 /// LocalParticipant::sendText()) when the send fails or the participant is no
 /// longer connected, and by TextStreamReader / ByteStreamReader when an
 /// incoming stream ends abnormally (for example the sender closed it with a
-/// reason, the stream exceeded the receive size limit, or the room
+/// reason, the stream exceeded the configured data stream limits, or the room
 /// disconnected mid-stream). The message carries the SDK's error description.
 ///
 /// Derives from std::runtime_error, so existing
@@ -285,6 +286,16 @@ private:
 /// with a handler registered via Room::registerByteStreamHandler(). The SDK
 /// decompresses and reassembles the stream.
 ///
+/// A stream is consumed once, either by reading it (readNext() / readAll())
+/// or by having the SDK write it to disk (writeToFile()). The SDK holds the
+/// incoming data until one of them is called; dropping every reference to an
+/// unconsumed reader discards the stream.
+///
+/// Consume the stream while the room is connected. Because delivery only
+/// starts on the first read, a stream left unconsumed is lost when the room
+/// disconnects, even if it had already arrived in full: the reader is ended
+/// with an error and its data is no longer reachable.
+///
 /// Reading blocks the calling thread. Stream handlers run on the SDK's event
 /// thread, which also delivers the chunks, so never read from inside the
 /// handler: move the reader to another thread first.
@@ -314,6 +325,24 @@ public:
   ///         limit, or the room disconnected mid-stream). Chunks received
   ///         before the error are returned first.
   bool readNext(std::vector<std::uint8_t>& out);
+
+  /// @brief Save an unread byte stream to a file.
+  ///
+  /// Blocks on an application thread; returns an error on the SDK event thread.
+  /// Use instead of readNext() / readAll(). Once claimed for writing, the
+  /// stream is consumed even if writing fails, and close() cannot cancel it.
+  /// Partial files are retained. Final trailer attributes are not merged into info().
+  ///
+  /// @warning Existing destinations are truncated and symlinks are followed.
+  ///          The sender controls the default name. Use a private directory
+  ///          and choose a fresh name to avoid overwriting existing files.
+  /// @param directory Destination directory; defaults to the system temp directory.
+  /// @param name_override Plain file name; defaults to info().name.
+  /// @return Written path on success; an error message for invalid names,
+  ///         unavailable or consumed streams, transfer failures, or I/O errors.
+  /// @throws DataStreamError if the reader's internal state is unavailable.
+  Result<std::string, std::string> writeToFile(const std::optional<std::string>& directory = std::nullopt,
+                                               const std::optional<std::string>& name_override = std::nullopt);
 
   /// @brief Read the entire stream into a single buffer.
   ///
@@ -352,6 +381,14 @@ private:
   /// Called by the Room when the stream ends. @p error is set when the stream
   /// ended abnormally.
   void onStreamEnded(const std::map<std::string, std::string>& attributes, std::optional<std::string> error);
+
+  /// Called by the Room with the stream's owned FFI reader handle. The reader
+  /// consumes it on the first readNext() / readAll() / writeToFile(), and
+  /// drops it if it is closed or destroyed first.
+  void attachUnreadHandle(std::uint64_t handle);
+
+  /// Starts incremental reading if the stream has not been consumed yet.
+  void startReading();
 
   ByteStreamInfo info_;
   std::unique_ptr<Impl> impl_;

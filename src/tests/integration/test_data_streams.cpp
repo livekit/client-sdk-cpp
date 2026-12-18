@@ -478,6 +478,22 @@ TEST_F(DataStreamE2ETest, SendAfterDisconnectThrows) {
 // Receive-side behaviour
 // ---------------------------------------------------------------------------
 
+TEST_F(DataStreamE2ETest, ReceiveSizeLimitEndsStreamWithError) {
+  const auto topic = makeTopic("size_limit");
+  std::vector<TestRoomConnectionOptions> configs(2);
+  configs[1].data_stream_options.max_payload_byte_length = 1000;
+  auto rooms = testRooms(configs);
+
+  TextStreamCollector collector;
+  collector.registerOn(*rooms[1], topic);
+
+  (void)lockLocalParticipant(*rooms[0])->sendText(compressibleText(50 * 1024), topic);
+
+  ASSERT_TRUE(collector.wait(kStreamWaitTimeout)) << "Timed out waiting for text stream";
+  ASSERT_TRUE(collector.error().has_value()) << "an oversized stream must surface an error";
+  EXPECT_NE(collector.error()->find("payload exceeds maximum size"), std::string::npos) << *collector.error();
+}
+
 TEST_F(DataStreamE2ETest, TrailerAttributesAreMergedIntoInfo) {
   const auto topic = makeTopic("trailer_attrs");
   auto rooms = testRooms(2);
@@ -568,6 +584,31 @@ TEST_F(DataStreamE2ETest, ReaderCloseWakesPendingRead) {
   EXPECT_TRUE(finished);
   EXPECT_EQ(chunks.load(), 1);
   writer.close();
+}
+
+TEST_F(DataStreamE2ETest, UnreadByteStreamDisconnectReleasesHandle) {
+  auto rooms = testRooms(2);
+  OpenedStreamHandleRecorder recorder;
+  const auto topic = makeTopic("unread_disconnect");
+  auto opened = std::make_shared<std::promise<std::shared_ptr<ByteStreamReader>>>();
+  auto received = opened->get_future();
+  rooms[1]->registerByteStreamHandler(topic, [opened](std::shared_ptr<ByteStreamReader> reader, const std::string&) {
+    opened->set_value(std::move(reader));
+  });
+  (void)lockLocalParticipant(*rooms[0])->sendBytes({1, 2, 3}, topic);
+  ASSERT_EQ(received.wait_for(kStreamWaitTimeout), std::future_status::ready);
+  const auto reader = received.get();
+  ASSERT_TRUE(recorder.waitForCount(1, kStreamWaitTimeout));
+
+  ASSERT_TRUE(rooms[1]->disconnect());
+
+  for (const auto handle : recorder.handles()) {
+    EXPECT_FALSE(dropFfiHandle(handle)) << "unread reader handle " << handle << " survived disconnect";
+  }
+  const auto written = reader->writeToFile();
+  ASSERT_FALSE(written.ok());
+  EXPECT_NE(written.error().find("Disconnected"), std::string::npos) << written.error();
+  EXPECT_THROW((void)reader->readAll(), DataStreamError);
 }
 
 TEST_F(DataStreamE2ETest, StreamHandlesAreReleased) {

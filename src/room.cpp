@@ -113,6 +113,11 @@ void Room::setDelegate(RoomDelegate* delegate) {
 }
 
 bool Room::connect(const std::string& url, const std::string& token, const RoomOptions& options) {
+  return connect(url, token, options, DataStreamOptions{});
+}
+
+bool Room::connect(const std::string& url, const std::string& token, const RoomOptions& options,
+                   const DataStreamOptions& data_stream) {
   TRACE_EVENT0("livekit", "Room::connect");
 
   if (!FfiClient::instance().isInitialized()) {
@@ -136,7 +141,7 @@ bool Room::connect(const std::string& url, const std::string& token, const RoomO
       listener_id_ = listenerId;
     }
 
-    auto fut = FfiClient::instance().connectAsync(url, token, options);
+    auto fut = FfiClient::instance().connectAsync(url, token, options, data_stream);
     auto connectCb = fut.get(); // fut will throw if it fails to connect to the room
 
     const auto& owned_room = connectCb.result().room();
@@ -1495,7 +1500,7 @@ bool Room::dispatchStreamReaderEvent(const FfiEvent& event) {
       }
     }
     if (!reader) {
-      return true;
+      return true; // The application dropped the reader; discard its data.
     }
     if (ev.has_chunk_received()) {
       const std::string& content = ev.chunk_received().content();
@@ -1584,7 +1589,11 @@ void Room::onByteStreamOpened(const proto::ByteStreamOpened& opened, RoomDelegat
     if (room_handle_ && it != byte_stream_handlers_.end()) {
       handler = it->second;
       reader = std::make_shared<ByteStreamReader>(fromProto(owned.info()));
-      // Register before read_incremental so no chunk can arrive unrouted.
+      // Reading starts lazily: the reader consumes the handle on its first
+      // readNext() / readAll() / writeToFile(), or drops it if discarded.
+      reader->attachUnreadHandle(reader_handle);
+      // Forget readers the application dropped without consuming; no events
+      // will ever arrive for them.
       for (auto r = byte_stream_readers_.begin(); r != byte_stream_readers_.end();) {
         r = r->second.expired() ? byte_stream_readers_.erase(r) : std::next(r);
       }
@@ -1597,18 +1606,6 @@ void Room::onByteStreamOpened(const proto::ByteStreamOpened& opened, RoomDelegat
     const FfiHandle unread(static_cast<uintptr_t>(reader_handle));
     LK_LOG_DEBUG("No byte stream handler for topic '{}'; ignoring stream {}", owned.info().topic(),
                  owned.info().stream_id());
-  } else {
-    try {
-      FfiClient::instance().byteStreamReadIncremental(reader_handle);
-    } catch (const std::exception& e) {
-      LK_LOG_ERROR("Failed to start reading byte stream {}: {}", owned.info().stream_id(), e.what());
-      {
-        const std::scoped_lock<std::mutex> guard(lock_);
-        byte_stream_readers_.erase(reader_handle);
-      }
-      const FfiHandle unread(static_cast<uintptr_t>(reader_handle));
-      reader->onStreamEnded({}, std::string(e.what()));
-    }
   }
 
   if (reader) {

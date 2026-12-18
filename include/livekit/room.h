@@ -73,6 +73,21 @@ struct RtcConfig {
   std::vector<IceServer> ice_servers;
 };
 
+/// @brief Data stream settings applied when connecting.
+struct DataStreamOptions {
+  /// Maximum number of bytes accepted per incoming data stream, measured
+  /// after decompression rather than on the wire: a small compressed stream
+  /// that inflates past this is still rejected. A stream that exceeds it ends
+  /// with a DataStreamError on its reader.
+  ///
+  /// This bounds one stream at a time. It reserves no memory and does not cap
+  /// how many streams may be open at once.
+  ///
+  /// Unset uses the SDK core's default (5 GB); 0 is a real limit that rejects
+  /// every non-empty stream.
+  std::optional<std::uint64_t> max_payload_byte_length;
+};
+
 /// Top-level room connection options.
 struct RoomOptions {
   /// If true (default), automatically subscribe to all remote tracks.
@@ -179,6 +194,15 @@ public:
   ///   Without auto_subscribe enabled, remote tracks will NOT be subscribed
   ///   automatically, and no remote audio/video will ever arrive.
   bool connect(const std::string& url, const std::string& token, const RoomOptions& options);
+
+  /// @brief Connect with additional data stream receive settings.
+  /// @param url WebSocket URL of the LiveKit server.
+  /// @param token Access token for authentication.
+  /// @param options Room connection options.
+  /// @param data_stream Data stream limits; unset fields use the Rust defaults.
+  /// @return True if connected; false if initialization or connection fails.
+  bool connect(const std::string& url, const std::string& token, const RoomOptions& options,
+               const DataStreamOptions& data_stream);
 
   /// Disconnect from the room.
   ///
@@ -367,7 +391,9 @@ private:
   std::unordered_map<std::string, TextStreamHandler> text_stream_handlers_;
   std::unordered_map<std::string, ByteStreamHandler> byte_stream_handlers_;
   // Applications own incoming readers; routing must not keep ignored or closed
-  // readers and their buffered data alive until a remote EOS.
+  // readers and their buffered data alive until a remote EOS. This matters
+  // most for byte streams, which are consumed lazily (read, or written to a
+  // file), so a reader nobody keeps must be free to go away and release it.
   using TextStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<TextStreamReader>>;
   using ByteStreamReaderMap = std::unordered_map<std::uint64_t, std::weak_ptr<ByteStreamReader>>;
   TextStreamReaderMap text_stream_readers_;

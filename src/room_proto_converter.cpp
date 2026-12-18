@@ -428,7 +428,9 @@ proto::KeyProviderOptions toProto(const KeyProviderOptions& in) {
   return out;
 }
 
-proto::RoomOptions toProto(const RoomOptions& in) {
+proto::RoomOptions toProto(const RoomOptions& in) { return toProto(in, DataStreamOptions{}); }
+
+proto::RoomOptions toProto(const RoomOptions& in, const DataStreamOptions& data_stream) {
   proto::RoomOptions out;
   out.set_auto_subscribe(in.auto_subscribe);
   if (in.adaptive_stream) {
@@ -471,6 +473,9 @@ proto::RoomOptions toProto(const RoomOptions& in) {
   }
   if (in.other_sdks) {
     out.set_other_sdks(*in.other_sdks);
+  }
+  if (data_stream.max_payload_byte_length) {
+    out.mutable_data_stream()->set_max_payload_byte_length(*data_stream.max_payload_byte_length);
   }
   return out;
 }
