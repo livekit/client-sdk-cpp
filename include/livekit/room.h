@@ -168,13 +168,6 @@ struct RoomOptions {
   /// this is for internal use only.
   std::optional<std::string> other_sdks;
   /// @endcond
-
-  /// Optional bandwidth constraints applied before each new publisher's first
-  /// offer, including single-PC joins and full reconnects. Signal resumes and
-  /// renegotiations retain the existing estimate. Unset keeps SDK defaults.
-  /// These settings affect the connection, not a single track; congestion
-  /// control continues to adapt and no throughput or latency is guaranteed.
-  std::optional<PublisherBitrate> publisher_bitrate;
 };
 
 /// Represents a LiveKit room session.
@@ -227,6 +220,16 @@ public:
   /// @return True if connected; false if initialization or connection fails.
   bool connect(const std::string& url, const std::string& token, const RoomOptions& options,
                const DataStreamOptions& data_stream);
+
+  /// Connect with opt-in bandwidth constraints for the publisher connection.
+  ///
+  /// Each new publisher connection uses these constraints before its first offer,
+  /// including after a full reconnect. Signal resume and renegotiation keep the
+  /// existing estimate. Congestion control continues to adapt.
+  ///
+  /// Use @ref connect to retain the SDK defaults. The Rust core validates bitrate.
+  bool connectWithPublisherBitrate(const std::string& url, const std::string& token, const RoomOptions& options,
+                                   const PublisherBitrate& bitrate, const DataStreamOptions& data_stream = {});
 
   /// Disconnect from the room.
   ///
@@ -401,6 +404,9 @@ public:
 
 private:
   friend struct RoomTestAccess;
+
+  bool connectImpl(const std::string& url, const std::string& token, const RoomOptions& options,
+                   const DataStreamOptions& data_stream, const PublisherBitrate* bitrate);
 
   mutable std::mutex lock_;
   ConnectionState connection_state_ = ConnectionState::Disconnected;

@@ -31,6 +31,7 @@ class RemoteParticipant;
 struct ByteStreamInfo;
 struct RoomOptions;
 struct DataStreamOptions;
+struct PublisherBitrate;
 struct TextStreamInfo;
 
 // --------- basic helper conversions ---------
@@ -78,6 +79,8 @@ LIVEKIT_INTERNAL_API RoomMovedEvent roomMovedFromProto(const proto::RoomInfo& in
 LIVEKIT_INTERNAL_API proto::KeyProviderOptions toProto(const KeyProviderOptions& in);
 LIVEKIT_INTERNAL_API proto::RoomOptions toProto(const RoomOptions& in);
 LIVEKIT_INTERNAL_API proto::RoomOptions toProto(const RoomOptions& in, const DataStreamOptions& data_stream);
+LIVEKIT_INTERNAL_API proto::RoomOptions toProto(const RoomOptions& in, const DataStreamOptions& data_stream,
+                                                const PublisherBitrate* bitrate);
 
 LIVEKIT_INTERNAL_API proto::AudioEncoding toProto(const AudioEncodingOptions& in);
 LIVEKIT_INTERNAL_API AudioEncodingOptions fromProto(const proto::AudioEncoding& in);

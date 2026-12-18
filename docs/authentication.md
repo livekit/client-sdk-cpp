@@ -69,6 +69,20 @@ if (!room.connect(url, token, options)) {
 Use this for prototypes, tests, or when your app fetches the JWT outside the
 SDK.
 
+If your application needs to seed the publisher's bandwidth estimate, use the
+opt-in connection entry point instead:
+
+```cpp
+livekit::PublisherBitrate bitrate;
+bitrate.start_bitrate_bps = 1'000'000; // Example: 1 Mbps, not a bandwidth guarantee.
+if (!room.connectWithPublisherBitrate(url, token, options, bitrate)) {
+  // handle failure
+}
+```
+
+The existing `Room::connect` calls keep the SDK defaults. Use this option only
+when you can choose a startup estimate appropriate for your network.
+
 ## Token sources (initial connect)
 
 Token sources are C++ helpers that call `fetch()` to produce a
