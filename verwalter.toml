@@ -16,4 +16,5 @@ release.required_assets = [
   "livekit-sdk-macos-x64-{version}.tar.gz",
   "livekit-sdk-windows-x64-{version}.zip",
   "livekit-sdk-windows-x64-capture-{version}.zip",
+  "livekit-sdk-docs-{version}.zip",
 ]

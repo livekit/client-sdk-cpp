@@ -94,6 +94,7 @@ jobs:
               - scripts/generate-docs.sh
               - .github/workflows/ci.yml
               - .github/workflows/docs.yml
+              - .github/workflows/release.yml
             cpp_tools:
               - src/**
               - include/**
