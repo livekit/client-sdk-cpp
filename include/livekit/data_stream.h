@@ -41,10 +41,12 @@ constexpr std::size_t kStreamChunkSize = 15'000; // 15 KB
 
 /// @brief Error raised by data stream operations.
 ///
-/// Thrown by TextStreamReader / ByteStreamReader when an incoming stream ends
-/// abnormally (for example the sender closed it with a reason, the stream
-/// exceeded the receive size limit, or the room disconnected mid-stream). The
-/// message carries the SDK's error description.
+/// Thrown by the one-shot send APIs (for example
+/// LocalParticipant::sendText()) when the send fails or the participant is no
+/// longer connected, and by TextStreamReader / ByteStreamReader when an
+/// incoming stream ends abnormally (for example the sender closed it with a
+/// reason, the stream exceeded the receive size limit, or the room
+/// disconnected mid-stream). The message carries the SDK's error description.
 ///
 /// Derives from std::runtime_error, so existing
 /// `catch (const std::runtime_error&)` handlers keep working.
@@ -53,6 +55,97 @@ public:
   /// @brief Construct an error with a description.
   /// @param message Human-readable error description.
   explicit DataStreamError(const std::string& message);
+};
+
+/// @brief What a text stream does to the conversation it belongs to.
+///
+/// Chat-style applications use it to distinguish new messages from edits,
+/// deletions and reactions; the SDK only transports it.
+enum class TextStreamOperationType {
+  Create = 0,
+  Update = 1,
+  Delete = 2,
+  /// An application-defined reaction, such as an emoji, to another message.
+  Reaction = 3,
+};
+
+/// @brief Options for a one-shot text send.
+///
+/// Used by LocalParticipant::sendText(). Every field is optional; the required
+/// topic is a parameter of the send call. Incremental text streams take their
+/// own options type, since the applicable fields differ.
+struct SendTextOptions {
+  /// Arbitrary key/value attributes sent with the stream header.
+  std::map<std::string, std::string> attributes;
+
+  /// Identities of the participants that should receive the stream. Empty
+  /// means every participant in the room.
+  std::vector<std::string> destination_identities;
+
+  /// Stream id to use. A unique id is generated when unset.
+  std::optional<std::string> stream_id;
+
+  /// Id of the stream this stream replies to, if any.
+  std::optional<std::string> reply_to_stream_id;
+
+  /// Ids of other streams (for example files) attached to this text stream.
+  std::vector<std::string> attached_stream_ids;
+
+  /// Operation this stream performs (new message, edit, deletion, reaction).
+  TextStreamOperationType operation_type = TextStreamOperationType::Create;
+
+  /// Version of the message this stream creates or updates.
+  ///
+  /// 0, the default, means unversioned. The SDK core normalizes an absent
+  /// version to 0, so leaving this alone and setting it to 0 are
+  /// indistinguishable to receivers.
+  std::int32_t version = 0;
+
+  /// Whether the text was generated, for example by an agent transcribing a
+  /// participant's speech.
+  bool generated = false;
+
+  /// Compress the payload when every recipient supports compression.
+  bool compress = true;
+
+  /// Identity to send as. Leave unset to send as the local participant;
+  /// setting it requires the impersonation permission.
+  std::optional<std::string> sender_identity;
+};
+
+/// @brief Options for a one-shot byte or file send.
+///
+/// Used by LocalParticipant::sendBytes() and LocalParticipant::sendFile().
+/// Every field is optional; the required topic is a parameter of the send
+/// call. Incremental byte streams take their own options type, since the
+/// applicable fields differ.
+struct SendByteOptions {
+  /// Arbitrary key/value attributes sent with the stream header.
+  std::map<std::string, std::string> attributes;
+
+  /// Identities of the participants that should receive the stream. Empty
+  /// means every participant in the room.
+  std::vector<std::string> destination_identities;
+
+  /// Stream id to use. A unique id is generated when unset.
+  std::optional<std::string> stream_id;
+
+  /// Name of the payload (for example a file name). When unset, sendBytes()
+  /// uses the SDK default ("unknown") and sendFile() uses the file's basename.
+  std::optional<std::string> name;
+
+  /// MIME type of the payload. When unset, the SDK uses
+  /// "application/octet-stream" (also for sendFile(); the SDK does not yet
+  /// infer a type from the file name).
+  std::optional<std::string> mime_type;
+
+  /// Compress the payload when every recipient supports compression. Turn it
+  /// off for payloads that are already compressed (images, video, archives).
+  bool compress = true;
+
+  /// Identity to send as. Leave unset to send as the local participant;
+  /// setting it requires the impersonation permission.
+  std::optional<std::string> sender_identity;
 };
 
 /// Base metadata for any stream (text or bytes).
@@ -69,7 +162,8 @@ struct BaseStreamInfo {
   /// Timestamp in milliseconds when the stream was created.
   std::int64_t timestamp = 0;
 
-  /// Total size of the stream in bytes, if known.
+  /// Total size of the stream in bytes, if the sender declared one.
+  /// Carries the header's `total_length`.
   std::optional<std::size_t> size;
 
   /// Arbitrary key–value attributes attached to the stream.
@@ -78,10 +172,23 @@ struct BaseStreamInfo {
 
 /// Metadata for a text stream.
 struct TextStreamInfo : BaseStreamInfo {
-  /// IDs of any attached streams (for attached files).
+  /// Ids of other streams (for example files) attached to this text stream.
+  /// Set from SendTextOptions::attached_stream_ids on the sending side.
   std::vector<std::string> attachments;
   /// If this stream is a reply to another stream, this field holds its ID
   std::optional<std::string> reply_to_stream_id;
+  /// Operation this stream performs (new message, edit, deletion, reaction).
+  TextStreamOperationType operation_type = TextStreamOperationType::Create;
+  /// Version of the message this stream creates or updates.
+  ///
+  /// Normalized: a sender that set no version is reported as 0, which is also
+  /// the default. The transport cannot distinguish "unset" from an explicit
+  /// 0 — the SDK core defaults an absent version to 0 before it reaches the
+  /// wire — so this is a plain value rather than an optional.
+  std::int32_t version = 0;
+  /// Whether the text was generated, for example by an agent transcribing a
+  /// participant's speech.
+  bool generated = false;
 };
 
 /// Metadata for a byte stream.

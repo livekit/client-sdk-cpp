@@ -82,6 +82,17 @@ extern "C" LIVEKIT_INTERNAL_API void ffiEventCallback(const uint8_t* buf, size_t
 /// @return True if called from inside ffiEventCallback.
 [[nodiscard]] LIVEKIT_INTERNAL_API bool isOnFfiCallbackThread() noexcept;
 
+/// @brief Raised into a pending async operation that is cancelled before it
+/// completes, for example when the SDK shuts down with a request in flight.
+///
+/// Typed so callers can translate it into their own API's error type instead
+/// of having to match on the message. Derives from std::runtime_error, so
+/// existing handlers keep working.
+class LIVEKIT_INTERNAL_API AsyncCancelledError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
 // The FfiClient is used to communicate with the FFI interface of the Rust SDK
 // We use the generated protocol messages to facilitate the communication.
 class LIVEKIT_INTERNAL_API FfiClient {
@@ -160,6 +171,16 @@ public:
   Result<proto::OwnedDataTrackStream, SubscribeDataTrackError> subscribeDataTrack(
       std::uint64_t track_handle, std::optional<std::uint32_t> buffer_size = std::nullopt);
 
+  // Data stream APIs (high-level; Rust handles framing, chunking and
+  // compression). A callback error is surfaced as DataStreamError.
+  std::future<proto::TextStreamInfo> sendTextAsync(std::uint64_t local_participant_handle, const std::string& text,
+                                                   const proto::StreamTextOptions& options);
+  std::future<proto::ByteStreamInfo> sendBytesAsync(std::uint64_t local_participant_handle,
+                                                    const std::vector<std::uint8_t>& bytes,
+                                                    const proto::StreamByteOptions& options);
+  std::future<proto::ByteStreamInfo> sendFileAsync(std::uint64_t local_participant_handle, const std::string& file_path,
+                                                   const proto::StreamByteOptions& options);
+
   // Start incremental reads of an owned reader handle. Consumes the handle:
   // never drop it afterwards. Chunks and EOS arrive as
   // Text/ByteStreamReaderEvent keyed by reader handle.
@@ -236,7 +257,7 @@ private:
       try {
         promise.set_exception(cancellation_error
                                   ? cancellation_error
-                                  : std::make_exception_ptr(std::runtime_error("Async operation cancelled")));
+                                  : std::make_exception_ptr(AsyncCancelledError("Async operation cancelled")));
       } catch (const std::future_error& e) {
         // Unlikely to throw here as the promise should be satisfied before
         // cancel() Logging a debug message to avoid clang empty catch warning

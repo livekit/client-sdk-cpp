@@ -201,6 +201,7 @@ bool Room::connect(const std::string& url, const std::string& token, const RoomO
       remote_participants_ = std::move(new_remote_participants);
       e2ee_manager_ = std::move(new_e2ee_manager);
       connection_state_ = ConnectionState::Connected;
+      local_participant_->setConnectionState(connection_state_);
     }
 
     readyForRoomEvent(room_handle_id);
@@ -277,6 +278,9 @@ bool Room::shutdown(bool disconnect_ffi, DisconnectReason reason, bool notify_de
     listener_to_remove = listener_id_;
     listener_id_ = 0;
     connection_state_ = ConnectionState::Disconnected;
+    if (local_participant_to_cleanup) {
+      local_participant_to_cleanup->setConnectionState(connection_state_);
+    }
   }
 
   // Wake readers still waiting on data. Their handles were consumed by
@@ -1282,6 +1286,9 @@ void Room::onEvent(const FfiEvent& event) {
           bool should_notify = false;
           {
             const std::scoped_lock<std::mutex> guard(lock_);
+            if (local_participant_) {
+              local_participant_->setConnectionState(ConnectionState::Disconnected);
+            }
             // Local shutdown marks the state before awaiting the FFI response
             // and notifies the delegate itself. Suppress that duplicate while
             // passing server-initiated disconnects through unchanged.
