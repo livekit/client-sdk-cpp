@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "livekit/audio_frame.h"
 #include "livekit/audio_processing_module.h"
 #include "livekit/audio_source.h"
@@ -32,6 +34,7 @@
 #include "livekit/platform_audio.h"
 #include "livekit/remote_participant.h"
 #include "livekit/remote_track_publication.h"
+#include "livekit/result.h"
 #include "livekit/room.h"
 #include "livekit/room_delegate.h"
 #include "livekit/room_event_types.h"
@@ -63,5 +66,25 @@ LIVEKIT_API bool initialize(const LogLevel& level = LogLevel::Info);
 ///
 /// After shutdown, you may call initialize() again.
 LIVEKIT_API void shutdown();
+
+/// Set libwebrtc field trials for the shared WebRTC runtime.
+///
+/// `field_trials` uses libwebrtc's format, "Key1/Value1/Key2/Value2/", for
+/// example "WebRTC-CongestionWindow/QueueSize:350,MinBitrate:30000/". A key set
+/// here takes precedence over the value the SDK sets for it. An empty string
+/// clears them. By default no application field trials are set.
+///
+/// Field trials tune libwebrtc internals. They are not a stable API: names,
+/// values and defaults can change between SDK releases.
+///
+/// Call after initialize() and before creating tracks or connecting a room.
+/// The setting applies when the shared WebRTC runtime is created, which happens
+/// on first use and again after every room and track using it is gone.
+///
+/// @param field_trials  libwebrtc field trial string.
+/// @returns success, or an error message if `field_trials` is malformed or a
+///          WebRTC runtime is already active with different field trials.
+/// @throws std::runtime_error if the SDK is not initialized.
+LIVEKIT_API Result<void, std::string> setWebRtcFieldTrials(const std::string& field_trials);
 
 } // namespace livekit
