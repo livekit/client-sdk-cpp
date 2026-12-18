@@ -29,9 +29,12 @@ on:
 permissions:
   contents: read
 
-# Serialize releases through the shared docs deployment. Unrelated PRs never wait.
+# Queue manual runs and Verwalter PRs together. The gate decides which runs release.
 concurrency:
-  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/') && github.event.pull_request.user.login == 'verwalter-release[bot]')) && 'release' || format('release-skip-{0}', github.run_id) }}
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' ||
+         github.event.pull_request.user.login == 'verwalter-release[bot]')
+        && 'sdk-release' || github.run_id }}
   cancel-in-progress: false
   queue: max
 
