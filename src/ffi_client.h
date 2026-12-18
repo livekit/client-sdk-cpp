@@ -43,7 +43,8 @@
 #include "room.pb.h"
 
 #if LIVEKIT_CAPTURE_ENABLED
-#include "livekit/capture/capture_source.h"
+#include "livekit/capture/audio_capture_source.h"
+#include "livekit/capture/video_capture_source.h"
 #endif
 
 namespace livekit {
@@ -218,7 +219,7 @@ public:
   // Capture APIs
   // Optional request transport permits deterministic callback tests without
   // starting a GPU renderer or GStreamer pipeline.
-  std::future<Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError>> newCaptureSourceAsync(
+  std::future<Result<std::shared_ptr<capture::VideoCaptureSource>, capture::CaptureError>> newCaptureSourceAsync(
       proto::NewCaptureSourceRequest request,
       const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send = {});
   Result<void, capture::CaptureError> controlCapture(
@@ -228,6 +229,8 @@ public:
   // result rather than subscribing to an unsolicited completion event.
   std::future<Result<capture::CaptureResult, capture::CaptureError>> joinCaptureAsync(
       std::uint64_t capture_handle, const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send = {});
+  std::future<Result<std::shared_ptr<capture::AudioCaptureSource>, capture::CaptureError>> newAudioCaptureSourceAsync(
+      proto::NewAudioCaptureSourceRequest request);
 #endif
 
 private:

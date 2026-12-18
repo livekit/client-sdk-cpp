@@ -17,7 +17,7 @@
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/unknown_field_set.h>
 #include <gtest/gtest.h>
-#include <livekit/capture/capture_source.h>
+#include <livekit/capture/video_capture_source.h>
 #include <livekit/track.h>
 
 #include <chrono>
@@ -54,7 +54,7 @@ struct FfiClientTestAccess {
 namespace livekit::test {
 namespace {
 
-using CreationOutcome = Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError>;
+using CreationOutcome = Result<std::shared_ptr<capture::VideoCaptureSource>, capture::CaptureError>;
 using JoinOutcome = Result<capture::CaptureResult, capture::CaptureError>;
 
 template <typename T>
@@ -125,7 +125,7 @@ proto::OwnedVideoSource newNativeVideoSource() {
   return FfiClient::instance().sendRequest(request).new_video_source().source();
 }
 
-class CaptureSourceCallbackTest : public ::testing::Test {
+class CaptureVideoTestBase : public ::testing::Test {
 protected:
   void SetUp() override { ASSERT_TRUE(FfiClient::instance().initialize(false)); }
   void TearDown() override { FfiClient::instance().shutdown(); }
@@ -139,7 +139,7 @@ protected:
     });
   }
 
-  std::shared_ptr<capture::CaptureSource> completeCreation(const proto::OwnedCaptureSource& owned) {
+  std::shared_ptr<capture::VideoCaptureSource> completeCreation(const proto::OwnedCaptureSource& owned) {
     auto future = beginCreation();
     emitFfiEvent(creationEvent(async_id_, owned));
     return future.get().value();
@@ -159,7 +159,10 @@ protected:
   std::uint64_t async_id_ = 0;
 };
 
-TEST_F(CaptureSourceCallbackTest, AbandonedFutureDoesNotWaitForCallbackAndReleasesWrapper) {
+#if LIVEKIT_CAPTURE_ENABLED
+using CaptureVideoFfiTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoFfiTest, AbandonedFutureDoesNotWaitForCallbackAndReleasesWrapper) {
   auto future = beginCreation();
   std::promise<void> discarded;
   auto discarded_future = discarded.get_future();
@@ -176,14 +179,14 @@ TEST_F(CaptureSourceCallbackTest, AbandonedFutureDoesNotWaitForCallbackAndReleas
   EXPECT_EQ(FfiClientTestAccess::listenerCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, CallbackReturnsWrapperAndOwnsVideoSource) {
+TEST_F(CaptureVideoFfiTest, CallbackReturnsWrapperAndOwnsVideoSource) {
   auto source = completeCreation(makeOwned());
   ASSERT_NE(source, nullptr);
   EXPECT_EQ(source->kind(), capture::CaptureSourceKind::Pixel);
   EXPECT_EQ(source->width(), 1280);
   EXPECT_EQ(source->height(), 720);
   EXPECT_EQ(FfiClientTestAccess::listenerCount(), 0u);
-  const std::weak_ptr<capture::CaptureSource> weak_source = source;
+  const std::weak_ptr<capture::VideoCaptureSource> weak_source = source;
   const std::weak_ptr<VideoSource> weak_video = source->videoSource();
   source.reset();
   EXPECT_TRUE(weak_source.expired());
@@ -191,7 +194,7 @@ TEST_F(CaptureSourceCallbackTest, CallbackReturnsWrapperAndOwnsVideoSource) {
   EXPECT_EQ(FfiClientTestAccess::listenerCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, AbandonedAndInvalidResultsReleaseBothRustHandles) {
+TEST_F(CaptureVideoFfiTest, AbandonedAndInvalidResultsReleaseBothRustHandles) {
   for (const bool invalid : {false, true}) {
     auto owned = makeOwned(proto::CAPTURE_SOURCE_ENCODED);
     // The capture handle can be any Rust-owned resource in this synthetic
@@ -213,7 +216,7 @@ TEST_F(CaptureSourceCallbackTest, AbandonedAndInvalidResultsReleaseBothRustHandl
     static_cast<void>(video_guard.release());
     emitFfiEvent(creationEvent(async_id_, owned));
     if (invalid) {
-      expectException([&future] { return future.get(); }, "CaptureSource::create: invalid capture source info");
+      expectException([&future] { return future.get(); }, "VideoCaptureSource::create: invalid capture source info");
     }
     // A second drop must fail. If ownership leaked, this also cleans it up.
     EXPECT_FALSE(dropFfiHandle(capture.handle().id()));
@@ -222,7 +225,7 @@ TEST_F(CaptureSourceCallbackTest, AbandonedAndInvalidResultsReleaseBothRustHandl
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, CallbackMayCompleteBeforeSendReturns) {
+TEST_F(CaptureVideoFfiTest, CallbackMayCompleteBeforeSendReturns) {
   auto future = FfiClient::instance().newCaptureSourceAsync({}, [](const proto::FfiRequest& request) {
     const auto async_id = request.new_capture_source().request_async_id();
     emitFfiEvent(creationEvent(async_id, makeOwned()));
@@ -234,17 +237,17 @@ TEST_F(CaptureSourceCallbackTest, CallbackMayCompleteBeforeSendReturns) {
   EXPECT_NE(future.get().value(), nullptr);
 }
 
-TEST_F(CaptureSourceCallbackTest, CreationStringErrorThrows) {
+TEST_F(CaptureVideoFfiTest, CreationStringErrorThrows) {
   auto future = beginCreation();
   proto::FfiEvent event;
   event.mutable_new_capture_source()->set_async_id(async_id_);
   event.mutable_new_capture_source()->set_error("discovery failed");
   emitFfiEvent(event);
   expectException([&future] { return future.get(); },
-                  "CaptureSource::create: Rust source setup failed: discovery failed");
+                  "VideoCaptureSource::create: Rust source setup failed: discovery failed");
 }
 
-TEST_F(CaptureSourceCallbackTest, UnrelatedCallbackDoesNotCompleteFuture) {
+TEST_F(CaptureVideoFfiTest, UnrelatedCallbackDoesNotCompleteFuture) {
   auto future = beginCreation();
   proto::FfiEvent event;
   event.mutable_new_capture_source()->set_async_id(async_id_ + 1);
@@ -255,29 +258,31 @@ TEST_F(CaptureSourceCallbackTest, UnrelatedCallbackDoesNotCompleteFuture) {
   EXPECT_NE(future.get().value(), nullptr);
 }
 
-TEST_F(CaptureSourceCallbackTest, MissingSourceThrows) {
+TEST_F(CaptureVideoFfiTest, MissingSourceThrows) {
   auto future = beginCreation();
   proto::FfiEvent event;
   event.mutable_new_capture_source()->set_async_id(async_id_);
   emitFfiEvent(event);
-  expectException([&future] { return future.get(); }, "CaptureSource::create: callback is missing source or error");
+  expectException([&future] { return future.get(); },
+                  "VideoCaptureSource::create: callback is missing source or error");
 }
 
-TEST_F(CaptureSourceCallbackTest, ShutdownCancelsPendingFutureWithException) {
+TEST_F(CaptureVideoFfiTest, ShutdownCancelsPendingFutureWithException) {
   auto future = beginCreation();
   FfiClient::instance().shutdown();
   EXPECT_EQ(future.wait_for(std::chrono::seconds(0)), std::future_status::ready);
-  expectException([&future] { return future.get(); }, "CaptureSource::create: operation cancelled during SDK shutdown");
+  expectException([&future] { return future.get(); },
+                  "VideoCaptureSource::create: operation cancelled during SDK shutdown");
 }
 
-TEST_F(CaptureSourceCallbackTest, SendFailureRemovesPendingOperation) {
+TEST_F(CaptureVideoFfiTest, SendFailureRemovesPendingOperation) {
   auto future = FfiClient::instance().newCaptureSourceAsync(
       {}, [](const proto::FfiRequest&) -> proto::FfiResponse { throw std::runtime_error("send failed"); });
-  expectException([&future] { return future.get(); }, "CaptureSource::create: send failed");
+  expectException([&future] { return future.get(); }, "VideoCaptureSource::create: send failed");
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinCallbackMapsFinishedResult) {
+TEST_F(CaptureVideoFfiTest, JoinCallbackMapsFinishedResult) {
   auto future = beginJoin();
   emitFfiEvent(joinFinishedEvent(async_id_, 123, proto::CAPTURE_EXIT_END_OF_STREAM));
 
@@ -288,7 +293,7 @@ TEST_F(CaptureSourceCallbackTest, JoinCallbackMapsFinishedResult) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinCallbackMayCompleteBeforeSendReturns) {
+TEST_F(CaptureVideoFfiTest, JoinCallbackMayCompleteBeforeSendReturns) {
   auto future = FfiClient::instance().joinCaptureAsync(42, [](const proto::FfiRequest& request) {
     const auto async_id = request.join_capture().request_async_id();
     emitFfiEvent(joinFinishedEvent(async_id, 3));
@@ -304,7 +309,7 @@ TEST_F(CaptureSourceCallbackTest, JoinCallbackMayCompleteBeforeSendReturns) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinIgnoresUnrelatedCallbacksAndDuplicateCompletion) {
+TEST_F(CaptureVideoFfiTest, JoinIgnoresUnrelatedCallbacksAndDuplicateCompletion) {
   auto future = beginJoin();
   emitFfiEvent(joinFinishedEvent(async_id_ + 1, 99));
   proto::FfiEvent unrelated;
@@ -321,7 +326,7 @@ TEST_F(CaptureSourceCallbackTest, JoinIgnoresUnrelatedCallbacksAndDuplicateCompl
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinsCompleteIndependentlyInReverseOrder) {
+TEST_F(CaptureVideoFfiTest, JoinsCompleteIndependentlyInReverseOrder) {
   auto first = beginJoin(42);
   const auto first_async_id = async_id_;
   auto second = beginJoin(43);
@@ -335,7 +340,7 @@ TEST_F(CaptureSourceCallbackTest, JoinsCompleteIndependentlyInReverseOrder) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinMissingTerminalResultThrows) {
+TEST_F(CaptureVideoFfiTest, JoinMissingTerminalResultThrows) {
   auto future = beginJoin();
   proto::FfiEvent event;
   event.mutable_join_capture()->set_async_id(async_id_);
@@ -346,7 +351,7 @@ TEST_F(CaptureSourceCallbackTest, JoinMissingTerminalResultThrows) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinCallbackMapsPumpError) {
+TEST_F(CaptureVideoFfiTest, JoinCallbackMapsPumpError) {
   const auto verify_kind = [this](proto::CaptureErrorKind proto_kind, capture::CaptureErrorKind expected_kind) {
     auto future = beginJoin();
     proto::FfiEvent event;
@@ -368,7 +373,7 @@ TEST_F(CaptureSourceCallbackTest, JoinCallbackMapsPumpError) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, UnknownWireEnumsThrowThroughFutureWithoutEscapingCallback) {
+TEST_F(CaptureVideoFfiTest, UnknownWireEnumsThrowThroughFutureWithoutEscapingCallback) {
   for (const bool unknown_error : {false, true}) {
     auto future = beginJoin();
     proto::FfiEvent event;
@@ -394,28 +399,28 @@ TEST_F(CaptureSourceCallbackTest, UnknownWireEnumsThrowThroughFutureWithoutEscap
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, ShutdownCancelsPendingJoinWithException) {
+TEST_F(CaptureVideoFfiTest, ShutdownCancelsPendingJoinWithException) {
   auto future = beginJoin();
   FfiClient::instance().shutdown();
   EXPECT_EQ(future.wait_for(std::chrono::seconds(0)), std::future_status::ready);
   expectException([&future] { return future.get(); }, "CaptureSource::join: operation cancelled during SDK shutdown");
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinSendFailureRemovesPendingOperation) {
+TEST_F(CaptureVideoFfiTest, JoinSendFailureRemovesPendingOperation) {
   auto future = FfiClient::instance().joinCaptureAsync(
       42, [](const proto::FfiRequest&) -> proto::FfiResponse { throw std::runtime_error("send failed"); });
   expectException([&future] { return future.get(); }, "CaptureSource::join: send failed");
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinMissingAcknowledgementRemovesPendingOperation) {
+TEST_F(CaptureVideoFfiTest, JoinMissingAcknowledgementRemovesPendingOperation) {
   auto future =
       FfiClient::instance().joinCaptureAsync(42, [](const proto::FfiRequest&) { return proto::FfiResponse{}; });
   expectException([&future] { return future.get(); }, "CaptureSource::join: invalid join_capture acknowledgement");
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinInvalidAcknowledgementRemovesPendingOperation) {
+TEST_F(CaptureVideoFfiTest, JoinInvalidAcknowledgementRemovesPendingOperation) {
   for (const bool missing_id : {false, true}) {
     const auto send = [missing_id](const proto::FfiRequest& request) {
       proto::FfiResponse response;
@@ -429,7 +434,7 @@ TEST_F(CaptureSourceCallbackTest, JoinInvalidAcknowledgementRemovesPendingOperat
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, JoinApiReportsSynchronousSendFailureThroughFuture) {
+TEST_F(CaptureVideoFfiTest, JoinApiReportsSynchronousSendFailureThroughFuture) {
   auto source = completeCreation(makeOwned());
   FfiClient::instance().shutdown();
 
@@ -442,7 +447,7 @@ TEST_F(CaptureSourceCallbackTest, JoinApiReportsSynchronousSendFailureThroughFut
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, ControlsReturnSuccessAndThrowUntypedBackendErrors) {
+TEST_F(CaptureVideoFfiTest, ControlsReturnSuccessAndThrowUntypedBackendErrors) {
   for (const bool start : {false, true}) {
     for (const bool rejected : {false, true}) {
       const auto send = [start, rejected](const proto::FfiRequest& request) {
@@ -468,7 +473,7 @@ TEST_F(CaptureSourceCallbackTest, ControlsReturnSuccessAndThrowUntypedBackendErr
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, ControlsThrowProtocolAndTransportFailures) {
+TEST_F(CaptureVideoFfiTest, ControlsThrowProtocolAndTransportFailures) {
   for (const bool start : {false, true}) {
     const std::string operation = start ? "CaptureSource::start: " : "CaptureSource::stop: ";
     expectException(
@@ -487,7 +492,7 @@ TEST_F(CaptureSourceCallbackTest, ControlsThrowProtocolAndTransportFailures) {
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, CreationRejectsInvalidAcknowledgements) {
+TEST_F(CaptureVideoFfiTest, CreationRejectsInvalidAcknowledgements) {
   for (const bool missing_id : {false, true}) {
     auto future = FfiClient::instance().newCaptureSourceAsync({}, [missing_id](const proto::FfiRequest& request) {
       proto::FfiResponse response;
@@ -496,17 +501,17 @@ TEST_F(CaptureSourceCallbackTest, CreationRejectsInvalidAcknowledgements) {
       return response;
     });
     expectException([&future] { return future.get(); },
-                    "CaptureSource::create: invalid new_capture_source acknowledgement");
+                    "VideoCaptureSource::create: invalid new_capture_source acknowledgement");
     EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
   }
   auto future =
       FfiClient::instance().newCaptureSourceAsync({}, [](const proto::FfiRequest&) { return proto::FfiResponse{}; });
   expectException([&future] { return future.get(); },
-                  "CaptureSource::create: invalid new_capture_source acknowledgement");
+                  "VideoCaptureSource::create: invalid new_capture_source acknowledgement");
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, AllocationFailuresRemainExceptionalAndRemovePendingOperations) {
+TEST_F(CaptureVideoFfiTest, AllocationFailuresRemainExceptionalAndRemovePendingOperations) {
   const auto send = [](const proto::FfiRequest&) -> proto::FfiResponse { throw std::bad_alloc(); };
   EXPECT_THROW(static_cast<void>(FfiClient::instance().newCaptureSourceAsync({}, send)), std::bad_alloc);
   EXPECT_THROW(static_cast<void>(FfiClient::instance().joinCaptureAsync(42, send)), std::bad_alloc);
@@ -514,7 +519,7 @@ TEST_F(CaptureSourceCallbackTest, AllocationFailuresRemainExceptionalAndRemovePe
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, UninitializedOperationsDoNotSendRequests) {
+TEST_F(CaptureVideoFfiTest, UninitializedOperationsDoNotSendRequests) {
   FfiClient::instance().shutdown();
   bool sent = false;
   const auto send = [&sent](const proto::FfiRequest&) {
@@ -523,7 +528,7 @@ TEST_F(CaptureSourceCallbackTest, UninitializedOperationsDoNotSendRequests) {
   };
   auto created = FfiClient::instance().newCaptureSourceAsync({}, send);
   auto joined = FfiClient::instance().joinCaptureAsync(42, send);
-  expectException([&created] { return created.get(); }, "CaptureSource::create: LiveKit is not initialized");
+  expectException([&created] { return created.get(); }, "VideoCaptureSource::create: LiveKit is not initialized");
   expectException([&joined] { return joined.get(); }, "CaptureSource::join: LiveKit is not initialized");
   expectException([&] { return FfiClient::instance().controlCapture(42, true, send); },
                   "CaptureSource::start: LiveKit is not initialized");
@@ -533,13 +538,13 @@ TEST_F(CaptureSourceCallbackTest, UninitializedOperationsDoNotSendRequests) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, ShutdownDuringSendThrowsWithContext) {
+TEST_F(CaptureVideoFfiTest, ShutdownDuringSendThrowsWithContext) {
   const auto send = [](const proto::FfiRequest&) -> proto::FfiResponse {
     FfiClient::instance().shutdown();
     throw std::runtime_error("send interrupted by shutdown");
   };
   auto created = FfiClient::instance().newCaptureSourceAsync({}, send);
-  expectException([&created] { return created.get(); }, "CaptureSource::create: send interrupted by shutdown");
+  expectException([&created] { return created.get(); }, "VideoCaptureSource::create: send interrupted by shutdown");
   ASSERT_TRUE(FfiClient::instance().initialize(false));
   auto joined = FfiClient::instance().joinCaptureAsync(42, send);
   expectException([&joined] { return joined.get(); }, "CaptureSource::join: send interrupted by shutdown");
@@ -549,14 +554,14 @@ TEST_F(CaptureSourceCallbackTest, ShutdownDuringSendThrowsWithContext) {
   EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
 }
 
-TEST_F(CaptureSourceCallbackTest, RepeatedBindingFailuresReleasePendingOperations) {
+TEST_F(CaptureVideoFfiTest, RepeatedBindingFailuresReleasePendingOperations) {
   constexpr int kIterations = 256;
   const auto send = [](const proto::FfiRequest&) { return proto::FfiResponse{}; };
   const auto started = std::chrono::steady_clock::now();
   for (int index = 0; index < kIterations; ++index) {
     auto created = FfiClient::instance().newCaptureSourceAsync({}, send);
     auto joined = FfiClient::instance().joinCaptureAsync(42, send);
-    expectException([&created] { return created.get(); }, "CaptureSource::create:");
+    expectException([&created] { return created.get(); }, "VideoCaptureSource::create:");
     expectException([&joined] { return joined.get(); }, "CaptureSource::join:");
     expectException([&] { return FfiClient::instance().controlCapture(42, true, send); }, "CaptureSource::start:");
     ASSERT_EQ(FfiClientTestAccess::pendingCount(), 0u);
@@ -565,40 +570,7 @@ TEST_F(CaptureSourceCallbackTest, RepeatedBindingFailuresReleasePendingOperation
   RecordProperty("capture_exception_ns_per_operation", std::to_string(elapsed / (3 * kIterations)));
 }
 
-TEST_F(CaptureSourceCallbackTest, PixelPreservesCodecEncoderAndDisabledSimulcast) {
-  auto source = completeCreation(makeOwned());
-  TrackPublishOptions application;
-  application.video_codec = VideoCodec::H264;
-  application.video_encoder = VideoEncoderBackend::Hardware;
-  application.simulcast = false;
-  const auto options = source->publishOptions(application);
-  EXPECT_EQ(options.video_codec, application.video_codec);
-  EXPECT_EQ(options.video_encoder, application.video_encoder);
-  EXPECT_EQ(options.simulcast, application.simulcast);
-}
-
-TEST_F(CaptureSourceCallbackTest, PixelLeavesDefaultsUnset) {
-  auto source = completeCreation(makeOwned());
-  const auto options = source->publishOptions();
-  EXPECT_FALSE(options.video_codec.has_value());
-  EXPECT_FALSE(options.video_encoder.has_value());
-  EXPECT_FALSE(options.simulcast.has_value());
-}
-
-TEST_F(CaptureSourceCallbackTest, EncodedEnforcesCodecPassthroughAndNoSimulcast) {
-  auto source = completeCreation(makeOwned(proto::CAPTURE_SOURCE_ENCODED));
-  TrackPublishOptions application;
-  application.video_codec = VideoCodec::VP9;
-  application.video_encoder = VideoEncoderBackend::Hardware;
-  application.simulcast = true;
-  for (const auto& options : {source->publishOptions(application), source->publishOptions()}) {
-    EXPECT_EQ(options.video_codec, VideoCodec::H264);
-    EXPECT_EQ(options.video_encoder, VideoEncoderBackend::PreEncoded);
-    EXPECT_EQ(options.simulcast, false);
-  }
-}
-
-TEST_F(CaptureSourceCallbackTest, RecommendationsCannotReplaceOtherApplicationOptions) {
+TEST_F(CaptureVideoFfiTest, RecommendationsCannotReplaceOtherApplicationOptions) {
   for (const auto kind : {proto::CAPTURE_SOURCE_PIXEL, proto::CAPTURE_SOURCE_ENCODED}) {
     auto owned = makeOwned(kind);
     auto* recommended = owned.mutable_info()->mutable_recommended_publish_options();
@@ -638,22 +610,46 @@ TEST_F(CaptureSourceCallbackTest, RecommendationsCannotReplaceOtherApplicationOp
   }
 }
 
-TEST(CaptureSourceProtoTest, ClockConfigurationUsesMainlineWireContract) {
-  capture::ClockVideoSourceConfig config;
-  config.resolution = {1920, 1080};
-  config.framerate_fps = 30;
+using CaptureVideoPixelTest = CaptureVideoTestBase;
 
-  const auto request = toProto(config);
-  ASSERT_TRUE(request.IsInitialized());
-  ASSERT_TRUE(request.has_clock());
-  EXPECT_EQ(request.clock().resolution().width(), 1920u);
-  EXPECT_EQ(request.clock().resolution().height(), 1080u);
-  EXPECT_EQ(request.clock().framerate_fps(), 30u);
-  EXPECT_FALSE(request.has_gstreamer());
-  EXPECT_FALSE(request.has_pattern());
+TEST_F(CaptureVideoPixelTest, PixelPreservesCodecEncoderAndDisabledSimulcast) {
+  auto source = completeCreation(makeOwned());
+  TrackPublishOptions application;
+  application.video_codec = VideoCodec::H264;
+  application.video_encoder = VideoEncoderBackend::Hardware;
+  application.simulcast = false;
+  const auto options = source->publishOptions(application);
+  EXPECT_EQ(options.video_codec, application.video_codec);
+  EXPECT_EQ(options.video_encoder, application.video_encoder);
+  EXPECT_EQ(options.simulcast, application.simulcast);
 }
 
-TEST(CaptureSourceProtoTest, ErrorKindsMatchProtoExactly) {
+TEST_F(CaptureVideoPixelTest, PixelLeavesDefaultsUnset) {
+  auto source = completeCreation(makeOwned());
+  const auto options = source->publishOptions();
+  EXPECT_FALSE(options.video_codec.has_value());
+  EXPECT_FALSE(options.video_encoder.has_value());
+  EXPECT_FALSE(options.simulcast.has_value());
+}
+
+using CaptureVideoEncodedTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoEncodedTest, EncodedEnforcesCodecPassthroughAndNoSimulcast) {
+  auto source = completeCreation(makeOwned(proto::CAPTURE_SOURCE_ENCODED));
+  TrackPublishOptions application;
+  application.video_codec = VideoCodec::VP9;
+  application.video_encoder = VideoEncoderBackend::Hardware;
+  application.simulcast = true;
+  for (const auto& options : {source->publishOptions(application), source->publishOptions()}) {
+    EXPECT_EQ(options.video_codec, VideoCodec::H264);
+    EXPECT_EQ(options.video_encoder, VideoEncoderBackend::PreEncoded);
+    EXPECT_EQ(options.simulcast, false);
+  }
+}
+
+using CaptureVideoProtoTest = ::testing::Test;
+
+TEST_F(CaptureVideoProtoTest, ErrorKindsMatchProtoExactly) {
   const std::pair<capture::CaptureErrorKind, proto::CaptureErrorKind> kinds[] = {
       {capture::CaptureErrorKind::Source, proto::CAPTURE_ERROR_KIND_SOURCE},
       {capture::CaptureErrorKind::Rtc, proto::CAPTURE_ERROR_KIND_RTC},
@@ -666,7 +662,7 @@ TEST(CaptureSourceProtoTest, ErrorKindsMatchProtoExactly) {
   }
 }
 
-TEST(CaptureSourceProtoTest, ResolutionMatchesUnsignedProtoFields) {
+TEST_F(CaptureVideoProtoTest, ResolutionMatchesUnsignedProtoFields) {
   static_assert(
       std::is_same_v<decltype(capture::CaptureResolution::width), decltype(proto::VideoSourceResolution{}.width())>);
   static_assert(
@@ -690,73 +686,147 @@ TEST(CaptureSourceProtoTest, ResolutionMatchesUnsignedProtoFields) {
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, RustRejectsZeroDimensions) {
+// Deliberately exercise invalid enum inputs at the public API boundary.
+// NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
+TEST_F(CaptureVideoProtoTest, RejectsInvalidEnumValues) {
+  const capture::PatternVideoSourceConfig pattern{{1280, 720}, 30, static_cast<capture::Pattern>(99)};
+  expectException<std::invalid_argument>([&pattern] { return toProto(pattern); }, "VideoCaptureSource::create:");
+  capture::GstreamerVideoSourceConfig gstreamer;
+  gstreamer.pipeline = "videotestsrc ! vp8enc ! appsink name=lk_appsink";
+  gstreamer.codec = static_cast<VideoCodec>(99);
+  expectException<std::invalid_argument>([&gstreamer] { return toProto(gstreamer); }, "VideoCaptureSource::create:");
+  gstreamer.codec.reset();
+  gstreamer.rate_control =
+      capture::GstreamerRateControl{"encoder", "bitrate", static_cast<capture::GstreamerBitrateUnit>(99)};
+  expectException<std::invalid_argument>([&gstreamer] { return toProto(gstreamer); }, "VideoCaptureSource::create:");
+}
+
+// NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
+#endif
+
+#if defined(LIVEKIT_TEST_CAPTURE_PATTERN)
+using CaptureVideoPatternTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoPatternTest, RustRejectsZeroDimensions) {
   for (const capture::CaptureResolution resolution :
        {capture::CaptureResolution{0, 720}, capture::CaptureResolution{1280, 0}}) {
     capture::PatternVideoSourceConfig pattern;
     pattern.resolution = resolution;
     pattern.framerate_fps = 30;
-    auto pattern_future = capture::CaptureSource::create(pattern);
+    auto pattern_future = capture::VideoCaptureSource::create(pattern);
     ASSERT_EQ(pattern_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     expectException([&pattern_future] { return pattern_future.get(); },
-                    "CaptureSource::create: Rust source setup failed: invalid request: "
+                    "VideoCaptureSource::create: Rust source setup failed: invalid request: "
                     "pattern source resolution must be non-zero");
+  }
+}
 
+TEST_F(CaptureVideoPatternTest, RustRejectsZeroFrameRate) {
+  capture::PatternVideoSourceConfig pattern;
+  pattern.resolution = {1280, 720};
+  auto pattern_future = capture::VideoCaptureSource::create(pattern);
+  ASSERT_EQ(pattern_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  expectException([&pattern_future] { return pattern_future.get(); },
+                  "VideoCaptureSource::create: Rust source setup failed: invalid request: "
+                  "pattern source frame rate must be non-zero");
+}
+
+// NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
+TEST_F(CaptureVideoPatternTest, InvalidEnumsAreDeliveredThroughFuture) {
+  std::future<CreationOutcome> future;
+  const capture::PatternVideoSourceConfig config{{1280, 720}, 30, static_cast<capture::Pattern>(99)};
+  EXPECT_NO_THROW(future = capture::VideoCaptureSource::create(config));
+  ASSERT_TRUE(future.valid());
+  expectException<std::invalid_argument>([&future] { return future.get(); },
+                                         "VideoCaptureSource::create: invalid capture pattern");
+}
+// NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
+#endif
+
+#if defined(LIVEKIT_TEST_CAPTURE_CLOCK)
+using CaptureVideoClockTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoClockTest, RustRejectsZeroDimensions) {
+  for (const capture::CaptureResolution resolution :
+       {capture::CaptureResolution{0, 720}, capture::CaptureResolution{1280, 0}}) {
     capture::ClockVideoSourceConfig clock;
     clock.resolution = resolution;
     clock.framerate_fps = 30;
-    auto clock_future = capture::CaptureSource::create(clock);
+    auto clock_future = capture::VideoCaptureSource::create(clock);
     ASSERT_EQ(clock_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     expectException([&clock_future] { return clock_future.get(); },
-                    "CaptureSource::create: Rust source setup failed: invalid request: "
+                    "VideoCaptureSource::create: Rust source setup failed: invalid request: "
                     "clock source resolution must be non-zero");
   }
 }
 
-TEST_F(CaptureSourceCallbackTest, RustRejectsZeroFrameRate) {
-  capture::PatternVideoSourceConfig pattern;
-  pattern.resolution = {1280, 720};
-  auto pattern_future = capture::CaptureSource::create(pattern);
-  ASSERT_EQ(pattern_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-  expectException([&pattern_future] { return pattern_future.get(); },
-                  "CaptureSource::create: Rust source setup failed: invalid request: "
-                  "pattern source frame rate must be non-zero");
-
+TEST_F(CaptureVideoClockTest, RustRejectsZeroFrameRate) {
   capture::ClockVideoSourceConfig clock;
   clock.resolution = {1280, 720};
-  auto clock_future = capture::CaptureSource::create(clock);
+  auto clock_future = capture::VideoCaptureSource::create(clock);
   ASSERT_EQ(clock_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
   expectException([&clock_future] { return clock_future.get(); },
-                  "CaptureSource::create: Rust source setup failed: invalid request: "
+                  "VideoCaptureSource::create: Rust source setup failed: invalid request: "
                   "clock source frame rate must be non-zero");
 }
 
-TEST_F(CaptureSourceCallbackTest, RustRejectsEmptyGstreamerPipeline) {
-  auto future = capture::CaptureSource::create(capture::GstreamerVideoSourceConfig{});
+TEST_F(CaptureVideoClockTest, ClockConfigurationUsesMainlineWireContract) {
+  capture::ClockVideoSourceConfig config;
+  config.resolution = {1920, 1080};
+  config.framerate_fps = 30;
+
+  const auto request = toProto(config);
+  ASSERT_TRUE(request.IsInitialized());
+  ASSERT_TRUE(request.has_clock());
+  EXPECT_EQ(request.clock().resolution().width(), 1920u);
+  EXPECT_EQ(request.clock().resolution().height(), 1080u);
+  EXPECT_EQ(request.clock().framerate_fps(), 30u);
+  EXPECT_FALSE(request.has_gstreamer());
+  EXPECT_FALSE(request.has_pattern());
+}
+
+TEST_F(CaptureVideoClockTest, SendErrorsAreDeliveredThroughFuture) {
+  FfiClient::instance().shutdown();
+  capture::ClockVideoSourceConfig config;
+  config.resolution = {1280, 720};
+  config.framerate_fps = 30;
+  std::future<CreationOutcome> future;
+  EXPECT_NO_THROW(future = capture::VideoCaptureSource::create(config));
+  ASSERT_TRUE(future.valid());
+  expectException([&future] { return future.get(); }, "VideoCaptureSource::create: LiveKit is not initialized");
+  EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
+}
+#endif
+
+#if defined(LIVEKIT_TEST_CAPTURE_GSTREAMER)
+using CaptureVideoGstreamerTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoGstreamerTest, RustRejectsEmptyGstreamerPipeline) {
+  auto future = capture::VideoCaptureSource::create(capture::GstreamerVideoSourceConfig{});
   ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
   expectException([&future] { return future.get(); },
-                  "CaptureSource::create: Rust source setup failed: invalid request: "
+                  "VideoCaptureSource::create: Rust source setup failed: invalid request: "
                   "GStreamer pipeline error: failed to create pipeline:");
 }
 
-TEST_F(CaptureSourceCallbackTest, RustRejectsEmptyRateControlElement) {
+TEST_F(CaptureVideoGstreamerTest, RustRejectsEmptyRateControlElement) {
   capture::GstreamerVideoSourceConfig config;
   config.pipeline = "appsrc ! video/x-vp8 ! appsink name=lk_appsink";
   config.rate_control = capture::GstreamerRateControl{"", "bitrate", capture::GstreamerBitrateUnit::Bps};
-  auto future = capture::CaptureSource::create(config);
+  auto future = capture::VideoCaptureSource::create(config);
   ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
   expectException([&future] { return future.get(); },
-                  "CaptureSource::create: Rust source setup failed: invalid request: "
+                  "VideoCaptureSource::create: Rust source setup failed: invalid request: "
                   "pipeline has no element named '' for rate control");
 }
 
-TEST_F(CaptureSourceCallbackTest, RustAcceptsEmptyRateControlPropertyDuringCreation) {
+TEST_F(CaptureVideoGstreamerTest, RustAcceptsEmptyRateControlPropertyDuringCreation) {
   capture::GstreamerVideoSourceConfig config;
   config.pipeline =
       "videotestsrc num-buffers=4 ! video/x-raw,width=320,height=240,framerate=30/1 ! "
       "vp8enc name=encoder deadline=1 ! appsink name=lk_appsink";
   config.rate_control = capture::GstreamerRateControl{"encoder", "", capture::GstreamerBitrateUnit::Bps};
-  auto future = capture::CaptureSource::create(config);
+  auto future = capture::VideoCaptureSource::create(config);
   ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
   const auto created = future.get();
   ASSERT_TRUE(created.ok());
@@ -764,7 +834,7 @@ TEST_F(CaptureSourceCallbackTest, RustAcceptsEmptyRateControlPropertyDuringCreat
   EXPECT_EQ(created.value()->height(), 240);
 }
 
-TEST_F(CaptureSourceCallbackTest, RustRejectsGstreamerResolutionMismatch) {
+TEST_F(CaptureVideoGstreamerTest, RustRejectsGstreamerResolutionMismatch) {
   for (const capture::CaptureResolution resolution :
        {capture::CaptureResolution{0, 240}, capture::CaptureResolution{320, 0}}) {
     capture::GstreamerVideoSourceConfig config;
@@ -772,60 +842,23 @@ TEST_F(CaptureSourceCallbackTest, RustRejectsGstreamerResolutionMismatch) {
         "videotestsrc num-buffers=4 ! video/x-raw,width=320,height=240,framerate=30/1 ! "
         "vp8enc deadline=1 ! appsink name=lk_appsink";
     config.resolution = resolution;
-    auto future = capture::CaptureSource::create(config);
+    auto future = capture::VideoCaptureSource::create(config);
     ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     expectException([&future] { return future.get(); },
-                    "CaptureSource::create: Rust source setup failed: invalid request: "
+                    "VideoCaptureSource::create: Rust source setup failed: invalid request: "
                     "pipeline produces 320x240, but the configuration declares " +
                         std::to_string(resolution.width) + "x" + std::to_string(resolution.height));
   }
 }
 
-// Deliberately exercise invalid enum inputs at the public API boundary.
-// NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
-TEST(CaptureSourceProtoTest, RejectsInvalidEnumValues) {
-  const capture::PatternVideoSourceConfig pattern{{1280, 720}, 30, static_cast<capture::Pattern>(99)};
-  expectException<std::invalid_argument>([&pattern] { return toProto(pattern); }, "CaptureSource::create:");
-  capture::GstreamerVideoSourceConfig gstreamer;
-  gstreamer.pipeline = "videotestsrc ! vp8enc ! appsink name=lk_appsink";
-  gstreamer.codec = static_cast<VideoCodec>(99);
-  expectException<std::invalid_argument>([&gstreamer] { return toProto(gstreamer); }, "CaptureSource::create:");
-  gstreamer.codec.reset();
-  gstreamer.rate_control =
-      capture::GstreamerRateControl{"encoder", "bitrate", static_cast<capture::GstreamerBitrateUnit>(99)};
-  expectException<std::invalid_argument>([&gstreamer] { return toProto(gstreamer); }, "CaptureSource::create:");
-}
-
-TEST(CaptureSourceProtoTest, InvalidEnumsAreDeliveredThroughFuture) {
-  std::future<CreationOutcome> future;
-  const capture::PatternVideoSourceConfig config{{1280, 720}, 30, static_cast<capture::Pattern>(99)};
-  EXPECT_NO_THROW(future = capture::CaptureSource::create(config));
-  ASSERT_TRUE(future.valid());
-  expectException<std::invalid_argument>([&future] { return future.get(); },
-                                         "CaptureSource::create: invalid capture pattern");
-}
-
-// NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
-
-TEST(CaptureSourceProtoTest, SendErrorsAreDeliveredThroughFuture) {
-  FfiClient::instance().shutdown();
-  capture::ClockVideoSourceConfig config;
-  config.resolution = {1280, 720};
-  config.framerate_fps = 30;
-  std::future<CreationOutcome> future;
-  EXPECT_NO_THROW(future = capture::CaptureSource::create(config));
-  ASSERT_TRUE(future.valid());
-  expectException([&future] { return future.get(); }, "CaptureSource::create: LiveKit is not initialized");
-  EXPECT_EQ(FfiClientTestAccess::pendingCount(), 0u);
-}
-
-TEST(CaptureSourceProtoTest, GstreamerCanDiscoverResolution) {
+TEST_F(CaptureVideoGstreamerTest, GstreamerCanDiscoverResolution) {
   capture::GstreamerVideoSourceConfig config;
   config.pipeline = "videotestsrc ! vp8enc ! appsink name=lk_appsink";
   const auto request = toProto(config);
   EXPECT_TRUE(request.IsInitialized());
   EXPECT_FALSE(request.gstreamer().has_resolution());
 }
+#endif
 
 } // namespace
 } // namespace livekit::test

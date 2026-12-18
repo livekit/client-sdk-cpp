@@ -132,7 +132,7 @@ To create an installable SDK bundle, use the same build command with
 `build.cmd release --bundle --prefix C:\path\to\livekit-sdk`.
 
 Capture sources are selected with `LIVEKIT_CAPTURE` / `--capture[=list]`:
-`none`, `all`, or a comma-separated subset of `gstreamer`, `pattern`, `clock`.
+`none`, `all`, or a comma-separated subset of `gstreamer`, `pattern`, `clock`, `tone`.
 `LIVEKIT_CAPTURE_ENABLED` is 0 or 1. Release workflows publish separate
 `-capture` bundles (all sources) and validate them via `src/tests/packaging/`.
 

@@ -48,7 +48,7 @@ runs:
         import pathlib
         import subprocess
         sources = sorted(set(os.environ["VARIANT_SOURCES"].split(",")))
-        if not sources or any(source not in {"clock", "gstreamer", "pattern"} for source in sources):
+        if not sources or any(source not in {"clock", "gstreamer", "pattern", "tone"} for source in sources):
             raise SystemExit("Invalid selective capture source set")
         features = ",".join("capture-" + source for source in sources)
         feature_hash = hashlib.sha256(features.encode()).hexdigest()[:16]

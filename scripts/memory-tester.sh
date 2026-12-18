@@ -28,7 +28,8 @@ Options:
   --scenario NAME             audio-track, video-track, data-track,
                               room-reuse, room-client-leave,
                               room-server-delete, capture-clock,
-                              capture-pattern, capture-gstreamer,
+                              capture-pattern, capture-gstreamer-video,
+                              capture-gstreamer-audio, capture-tone,
                               or all (default: audio-track)
   --iterations N              Lifecycle cycles (default: 100)
   --warmup N                  Baseline cycle (default: 20)
@@ -102,7 +103,7 @@ if [[ ! -x "${tester}" ]]; then
 fi
 
 case "${scenario}" in
-  audio-track|video-track|data-track|room-reuse|room-client-leave|room-server-delete|capture-clock|capture-pattern|capture-gstreamer)
+  audio-track|video-track|data-track|room-reuse|room-client-leave|room-server-delete|capture-clock|capture-pattern|capture-gstreamer-video|capture-gstreamer-audio|capture-tone)
     scenarios=("${scenario}")
     ;;
   all)
@@ -115,7 +116,9 @@ case "${scenario}" in
       room-server-delete
       capture-clock
       capture-pattern
-      capture-gstreamer
+      capture-gstreamer-video
+      capture-gstreamer-audio
+      capture-tone
     )
     ;;
   *)

@@ -19,10 +19,9 @@
 /// Publishes the built-in pattern and clock sources and verifies that a second
 /// participant receives video through the SFU without per-frame FFI traffic.
 ///
-/// All of them require the Rust FFI built with capture-source support
-/// (-DLIVEKIT_CAPTURE=all); otherwise they skip.
+/// Each case requires its corresponding capture backend in the Rust build.
 
-#include <livekit/capture/capture_source.h>
+#include <livekit/capture/video_capture_source.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -37,6 +36,7 @@ namespace livekit::test {
 
 using namespace std::chrono_literals;
 
+#if defined(LIVEKIT_TEST_CAPTURE_PATTERN) || defined(LIVEKIT_TEST_CAPTURE_CLOCK)
 namespace {
 
 constexpr int kMinFramesReceived = 5;
@@ -44,31 +44,23 @@ constexpr int kCaptureWidth = 1280;
 constexpr int kCaptureHeight = 720;
 constexpr std::uint32_t kCaptureFramerateFps = 30;
 
-Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError> createCapture(bool clock) {
-  if (clock) {
-    capture::ClockVideoSourceConfig config;
-    config.resolution = {kCaptureWidth, kCaptureHeight};
-    config.framerate_fps = kCaptureFramerateFps;
-    return capture::CaptureSource::create(config).get();
-  }
-  capture::PatternVideoSourceConfig config;
-  config.resolution = {kCaptureWidth, kCaptureHeight};
-  config.framerate_fps = kCaptureFramerateFps;
-  return capture::CaptureSource::create(config).get();
-}
-
 } // namespace
 
-class CaptureSourceServerTest : public LiveKitTestBase, public ::testing::WithParamInterface<bool> {};
+class CaptureVideoTestBase : public LiveKitTestBase {
+protected:
+  template <typename Config>
+  void verifyPublishing();
+};
 
-TEST_P(CaptureSourceServerTest, CaptureSourcePublishesFramesEndToEnd) {
-#if !LIVEKIT_CAPTURE_ENABLED
-  GTEST_SKIP() << "livekit-ffi built without capture support; configure with -DLIVEKIT_CAPTURE=all";
-#endif
+template <typename Config>
+void CaptureVideoTestBase::verifyPublishing() {
   failIfNotConfigured();
 
+  Config config;
+  config.resolution = {kCaptureWidth, kCaptureHeight};
+  config.framerate_fps = kCaptureFramerateFps;
   const auto creation_started = std::chrono::steady_clock::now();
-  auto created = createCapture(GetParam());
+  auto created = capture::VideoCaptureSource::create(config).get();
   ASSERT_TRUE(created.ok()) << created.error().message;
   auto capture = std::move(created).value();
   RecordProperty(
@@ -153,8 +145,18 @@ TEST_P(CaptureSourceServerTest, CaptureSourcePublishesFramesEndToEnd) {
     lockLocalParticipant(sender_room)->unpublishTrack(track->publication()->sid());
   }
 }
+#endif
 
-INSTANTIATE_TEST_SUITE_P(PixelSources, CaptureSourceServerTest, ::testing::Bool(),
-                         [](const ::testing::TestParamInfo<bool>& info) { return info.param ? "Clock" : "Pattern"; });
+#if defined(LIVEKIT_TEST_CAPTURE_PATTERN)
+using CaptureVideoPatternTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoPatternTest, PublishesFramesEndToEnd) { verifyPublishing<capture::PatternVideoSourceConfig>(); }
+#endif
+
+#if defined(LIVEKIT_TEST_CAPTURE_CLOCK)
+using CaptureVideoClockTest = CaptureVideoTestBase;
+
+TEST_F(CaptureVideoClockTest, PublishesFramesEndToEnd) { verifyPublishing<capture::ClockVideoSourceConfig>(); }
+#endif
 
 } // namespace livekit::test

@@ -18,7 +18,8 @@
 #include <livekit/local_data_track.h>
 
 #if LIVEKIT_CAPTURE_ENABLED
-#include <livekit/capture/capture_source.h>
+#include <livekit/capture/audio_capture_source.h>
+#include <livekit/capture/video_capture_source.h>
 #endif
 
 #include <algorithm>
@@ -41,6 +42,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 
 namespace {
 
@@ -63,7 +65,9 @@ enum class Scenario {
   RoomServerDelete,
   CaptureClock,
   CapturePattern,
-  CaptureGstreamer,
+  CaptureGstreamerVideo,
+  CaptureGstreamerAudio,
+  CaptureTone,
 };
 
 struct Options {
@@ -172,8 +176,12 @@ std::string_view scenarioName(Scenario scenario) {
       return "capture-clock";
     case Scenario::CapturePattern:
       return "capture-pattern";
-    case Scenario::CaptureGstreamer:
-      return "capture-gstreamer";
+    case Scenario::CaptureGstreamerVideo:
+      return "capture-gstreamer-video";
+    case Scenario::CaptureGstreamerAudio:
+      return "capture-gstreamer-audio";
+    case Scenario::CaptureTone:
+      return "capture-tone";
   }
   throw std::runtime_error("unknown scenario");
 }
@@ -203,8 +211,14 @@ Scenario parseScenario(std::string_view value) {
   if (value == "capture-pattern") {
     return Scenario::CapturePattern;
   }
-  if (value == "capture-gstreamer") {
-    return Scenario::CaptureGstreamer;
+  if (value == "capture-gstreamer-video") {
+    return Scenario::CaptureGstreamerVideo;
+  }
+  if (value == "capture-gstreamer-audio") {
+    return Scenario::CaptureGstreamerAudio;
+  }
+  if (value == "capture-tone") {
+    return Scenario::CaptureTone;
   }
   throw std::runtime_error("invalid value for --scenario");
 }
@@ -608,7 +622,7 @@ void runRoomServerDeleteCycle(const RoomCredentials& credentials) {
 }
 
 #if LIVEKIT_CAPTURE_ENABLED
-template <typename Config>
+template <typename Source, typename Config>
 void runCaptureSourceCycle(const RoomCredentials& credentials, Config config, const char* track_name) {
   SdkLifetime sdk;
   DisconnectTrackingDelegate delegate;
@@ -616,27 +630,35 @@ void runCaptureSourceCycle(const RoomCredentials& credentials, Config config, co
   room.setDelegate(&delegate);
   connectRoom(room, credentials);
 
-  auto created = livekit::capture::CaptureSource::create(std::move(config)).get();
+  auto created = Source::create(std::move(config)).get();
   if (!created) {
     throw std::runtime_error("failed to create capture source: " + created.error().message);
   }
   auto capture = std::move(created).value();
-  auto track = livekit::LocalVideoTrack::createLocalVideoTrack(track_name, capture->videoSource());
+  livekit::TrackPublishOptions publish_options;
+  auto track = [&] {
+    if constexpr (std::is_same_v<Source, livekit::capture::AudioCaptureSource>) {
+      publish_options.source = livekit::TrackSource::SOURCE_MICROPHONE;
+      return livekit::LocalAudioTrack::createLocalAudioTrack(track_name, capture->audioSource());
+    } else {
+      publish_options.source = livekit::TrackSource::SOURCE_CAMERA;
+      publish_options.simulcast = false;
+      publish_options = capture->publishOptions(publish_options);
+      return livekit::LocalVideoTrack::createLocalVideoTrack(track_name, capture->videoSource());
+    }
+  }();
   if (!track) {
-    throw std::runtime_error("failed to create capture video track");
+    throw std::runtime_error("failed to create capture track");
   }
 
   auto participant = room.localParticipant().lock();
   if (!participant) {
     throw std::runtime_error("local participant expired before publishing capture track");
   }
-  livekit::TrackPublishOptions publish_options;
-  publish_options.source = livekit::TrackSource::SOURCE_CAMERA;
-  publish_options.simulcast = false;
-  participant->publishTrack(track, capture->publishOptions(publish_options));
+  participant->publishTrack(track, publish_options);
   const auto publication = track->publication();
   if (!publication) {
-    throw std::runtime_error("failed to publish capture video track");
+    throw std::runtime_error("failed to publish capture track");
   }
 
   const auto started = capture->start();
@@ -667,14 +689,14 @@ void runCaptureSourceCycle(const RoomCredentials& credentials, Config config, co
 // Exercises clock-source creation, publication, pump synchronization,
 // encoder/resource teardown, and complete SDK shutdown.
 void runCaptureClockCycle(const RoomCredentials& credentials) {
-  runCaptureSourceCycle(credentials, livekit::capture::ClockVideoSourceConfig{{640, 360}, kCaptureFramerateFps},
-                        "memory-capture-clock");
+  runCaptureSourceCycle<livekit::capture::VideoCaptureSource>(
+      credentials, livekit::capture::ClockVideoSourceConfig{{640, 360}, kCaptureFramerateFps}, "memory-capture-clock");
 }
 
 // Exercises pattern-source creation, publication, pump synchronization,
 // encoder/resource teardown, and complete SDK shutdown.
 void runCapturePatternCycle(const RoomCredentials& credentials) {
-  runCaptureSourceCycle(
+  runCaptureSourceCycle<livekit::capture::VideoCaptureSource>(
       credentials,
       livekit::capture::PatternVideoSourceConfig{{640, 360}, kCaptureFramerateFps, livekit::capture::Pattern::Gradient},
       "memory-capture-pattern");
@@ -682,7 +704,7 @@ void runCapturePatternCycle(const RoomCredentials& credentials) {
 
 // Exercises a software-only GStreamer producer and encoder, encoded-frame
 // ingest, publication, pump synchronization, and complete SDK shutdown.
-void runCaptureGstreamerCycle(const RoomCredentials& credentials) {
+void runCaptureGstreamerVideoCycle(const RoomCredentials& credentials) {
   livekit::capture::GstreamerVideoSourceConfig config;
   config.pipeline =
       "videotestsrc is-live=true ! video/x-raw,width=640,height=360,framerate=30/1 ! "
@@ -692,7 +714,24 @@ void runCaptureGstreamerCycle(const RoomCredentials& credentials) {
   config.resolution = livekit::capture::CaptureResolution{640, 360};
   config.rate_control = livekit::capture::GstreamerRateControl{"lk_encoder", "target-bitrate",
                                                                livekit::capture::GstreamerBitrateUnit::Bps};
-  runCaptureSourceCycle(credentials, std::move(config), "memory-capture-gstreamer");
+  runCaptureSourceCycle<livekit::capture::VideoCaptureSource>(credentials, std::move(config),
+                                                              "memory-capture-gstreamer-video");
+}
+
+void runCaptureGstreamerAudioCycle(const RoomCredentials& credentials) {
+  livekit::capture::GstreamerAudioSourceConfig config{
+      "audiotestsrc is-live=true wave=sine samplesperbuffer=480 ! "
+      "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
+      "appsink name=lk_audio_appsink",
+      {48000, 1}};
+  runCaptureSourceCycle<livekit::capture::AudioCaptureSource>(credentials, std::move(config),
+                                                              "memory-capture-gstreamer-audio");
+}
+
+void runCaptureToneCycle(const RoomCredentials& credentials) {
+  runCaptureSourceCycle<livekit::capture::AudioCaptureSource>(
+      credentials, livekit::capture::ToneAudioSourceConfig{/*frequency_hz=*/440.0, /*amplitude=*/0.5, {48000, 1}},
+      "memory-capture-tone");
 }
 #endif
 
@@ -726,13 +765,21 @@ void runCycle(Scenario scenario, const RoomCredentials& credentials, livekit::Ro
     case Scenario::CapturePattern:
       runCapturePatternCycle(credentials);
       return;
-    case Scenario::CaptureGstreamer:
-      runCaptureGstreamerCycle(credentials);
+    case Scenario::CaptureGstreamerVideo:
+      runCaptureGstreamerVideoCycle(credentials);
+      return;
+    case Scenario::CaptureGstreamerAudio:
+      runCaptureGstreamerAudioCycle(credentials);
+      return;
+    case Scenario::CaptureTone:
+      runCaptureToneCycle(credentials);
       return;
 #else
     case Scenario::CaptureClock:
     case Scenario::CapturePattern:
-    case Scenario::CaptureGstreamer:
+    case Scenario::CaptureGstreamerVideo:
+    case Scenario::CaptureGstreamerAudio:
+    case Scenario::CaptureTone:
       throw std::runtime_error("capture scenarios require a capture-enabled SDK build");
 #endif
   }
@@ -745,10 +792,11 @@ int main(int argc, char* argv[]) {
   try {
     const Options options = parseOptions(argc, argv);
     const RoomCredentials credentials = roomCredentials();
-    const bool per_cycle_sdk = options.scenario == Scenario::AudioTrack || options.scenario == Scenario::VideoTrack ||
-                               options.scenario == Scenario::CaptureClock ||
-                               options.scenario == Scenario::CapturePattern ||
-                               options.scenario == Scenario::CaptureGstreamer;
+    const bool per_cycle_sdk =
+        options.scenario == Scenario::AudioTrack || options.scenario == Scenario::VideoTrack ||
+        options.scenario == Scenario::CaptureClock || options.scenario == Scenario::CapturePattern ||
+        options.scenario == Scenario::CaptureGstreamerVideo || options.scenario == Scenario::CaptureGstreamerAudio ||
+        options.scenario == Scenario::CaptureTone;
     std::unique_ptr<SdkLifetime> room_sdk;
     if (!per_cycle_sdk) {
       room_sdk = std::make_unique<SdkLifetime>();

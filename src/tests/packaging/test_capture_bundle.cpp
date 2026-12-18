@@ -16,7 +16,8 @@
 
 #include <livekit/livekit.h>
 #if LIVEKIT_CAPTURE_ENABLED
-#include <livekit/capture/capture_source.h>
+#include <livekit/capture/audio_capture_source.h>
+#include <livekit/capture/video_capture_source.h>
 #endif
 
 #include <chrono>
@@ -27,11 +28,12 @@
 #if LIVEKIT_CAPTURE_ENABLED
 namespace {
 
+constexpr std::string_view kCaptureDisabled = "capture source is not enabled in this build";
+
 // Omitted backends must reject a valid configuration with the feature-disabled error.
 bool checkSourceError(std::string_view name, std::string_view message, bool expected,
                       livekit::capture::CaptureSourceKind kind) {
-  constexpr std::string_view disabled = "capture source is not enabled in this build";
-  if (!expected && message.find(disabled) != std::string_view::npos) {
+  if (!expected && message.find(kCaptureDisabled) != std::string_view::npos) {
     return true;
   }
   if (expected && kind == livekit::capture::CaptureSourceKind::Pixel && !LIVEKIT_VERIFY_PIXEL_SOURCES &&
@@ -46,7 +48,7 @@ bool checkSourceError(std::string_view name, std::string_view message, bool expe
 template <typename Config>
 bool checkSource(std::string_view name, const Config& config, bool expected, livekit::capture::CaptureSourceKind kind) {
   try {
-    auto future = livekit::capture::CaptureSource::create(config);
+    auto future = livekit::capture::VideoCaptureSource::create(config);
     if (future.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
       std::cerr << name << ": source creation timed out\n";
       return false;
@@ -65,6 +67,63 @@ bool checkSource(std::string_view name, const Config& config, bool expected, liv
     return true;
   } catch (const std::exception& error) {
     return checkSourceError(name, error.what(), expected, kind);
+  }
+}
+
+bool checkToneSource() {
+  try {
+    auto pending =
+        livekit::capture::AudioCaptureSource::create(livekit::capture::ToneAudioSourceConfig{440.0, 0.25, {48000, 1}});
+    if (pending.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
+      std::cerr << "tone: source creation timed out\n";
+      return false;
+    }
+    const auto created = pending.get();
+    if (!LIVEKIT_EXPECT_TONE || !created || !created.value()->audioSource() ||
+        created.value()->format().sample_rate != 48000 || created.value()->format().num_channels != 1) {
+      std::cerr << "tone: unexpected source availability or PCM format\n";
+      return false;
+    }
+    return true;
+  } catch (const std::exception& error) {
+    if (!LIVEKIT_EXPECT_TONE && std::string_view(error.what()).find(kCaptureDisabled) != std::string_view::npos) {
+      return true;
+    }
+    std::cerr << "tone: " << error.what() << '\n';
+    return false;
+  }
+}
+
+bool checkGstreamerAudioSource() {
+  try {
+    const livekit::capture::GstreamerAudioSourceConfig config{
+        "audiotestsrc samplesperbuffer=480 num-buffers=2 ! "
+        "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1 ! "
+        "appsink name=lk_audio_appsink",
+        {48000, 1}};
+    auto pending = livekit::capture::AudioCaptureSource::create(config);
+    if (pending.wait_for(std::chrono::seconds(15)) != std::future_status::ready) {
+      std::cerr << "gstreamer audio: source creation timed out\n";
+      return false;
+    }
+    const auto created = pending.get();
+    if (!LIVEKIT_EXPECT_GSTREAMER || !created || !created.value()->audioSource() ||
+        created.value()->format().sample_rate != 48000 || !created.value()->start()) {
+      std::cerr << "gstreamer audio: unexpected source availability or PCM format\n";
+      return false;
+    }
+    const auto finished = created.value()->join().get();
+    if (!finished || finished.value().frames_captured != 2) {
+      std::cerr << "gstreamer audio: expected two captured frames\n";
+      return false;
+    }
+    return true;
+  } catch (const std::exception& error) {
+    if (!LIVEKIT_EXPECT_GSTREAMER && std::string_view(error.what()).find(kCaptureDisabled) != std::string_view::npos) {
+      return true;
+    }
+    std::cerr << "gstreamer audio: " << error.what() << '\n';
+    return false;
   }
 }
 
@@ -87,7 +146,9 @@ bool checkSources() {
   clock.framerate_fps = 30;
   success =
       checkSource("clock", clock, LIVEKIT_EXPECT_CLOCK != 0, livekit::capture::CaptureSourceKind::Pixel) && success;
-  return success;
+
+  success = checkGstreamerAudioSource() && success;
+  return checkToneSource() && success;
 }
 
 } // namespace

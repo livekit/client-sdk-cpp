@@ -116,21 +116,21 @@ export LIVEKIT_TOKEN_C="$(lk token create --api-key devkey --api-secret secret -
 `src/tests/packaging/` is a standalone CMake consumer of an installed SDK.
 CTest registers `InstalledSdk.Capture` with the `packaging` and `integration`
 labels and a 60-second timeout. It checks the bundle's exact `cargo_features`
-against `LIVEKIT_EXPECT_SOURCES` (`all`, `none`, or a comma-separated source list).
-If that setting is empty, `LIVEKIT_EXPECT_CAPTURE=ON` means all sources and `OFF`
-means none. Explicit source selections determine the expected capture flag.
-The test creates a GStreamer VP8 source when that source is selected. It also
-requires each omitted backend to report the feature-disabled error. Configuration
-checks that `include/livekit/capture/` is present only in capture bundles and
-that direct inclusion of `livekit/capture/capture_source.h` succeeds only in
-those bundles. The obsolete flat capture header must be absent. Both variants must
-still compile with `livekit/livekit.h`. It needs no LiveKit server.
+against `LIVEKIT_CAPTURE` (`all`, `none`, or a comma-separated source list).
+The consumer defaults to `all`.
+The test exercises GStreamer video, GStreamer audio, and tone in builds that
+select them. It checks for a feature-disabled error when a tested backend is
+omitted. Capture-enabled bundles install the headers under
+`include/livekit/capture/` and each header must compile independently.
+Both bundle variants compile with `livekit/livekit.h`. The test runs without
+a LiveKit server.
 GStreamer-enabled runs require the pipeline's plugins. Set
 `LIVEKIT_VERIFY_PIXEL_SOURCES=ON` to also require successful pattern and clock
-creation when selected. This needs a compatible GPU or software adapter;
-creation failures fail the test. Without that option, an explicit missing-GPU-adapter error verifies that the
-backend is available but reports that creation was not exercised. Other errors
-still fail. Omitted pixel sources are always tested for rejection.
+creation when selected. A compatible graphics adapter or software renderer
+can satisfy this check. With the option enabled, any creation error fails
+the test. With it disabled, the test reports an unavailable graphics adapter
+and accepts that specific error. Other errors still fail. Omitted pixel
+sources are always tested for rejection.
 The consumer also checks `share/livekit/build-info.json`. Release jobs pass
 `LIVEKIT_EXPECT_VERSION` to check version metadata and the recorded Rust commit
 and FFI version through this same project.
@@ -142,16 +142,15 @@ source scripts/set-test-tokens.sh
 ./build.sh debug --capture --bundle --prefix sdk-out/livekit-sdk-capture
 cmake -S src/tests/packaging -B build-packaging-tests \
   -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$PWD/sdk-out/livekit-sdk-capture" \
-  -DLIVEKIT_EXPECT_CAPTURE=ON
+  -DLIVEKIT_CAPTURE=all
 cmake --build build-packaging-tests --config Debug
 ctest --test-dir build-packaging-tests -C Debug --output-on-failure -L packaging
 ```
 
-Use `LIVEKIT_EXPECT_CAPTURE=OFF` when testing a standard bundle. A mismatch
-between the expected capability and the installed header fails the test. In
-capture-enabled CI release jobs, the expectation is explicitly `ON`; a disabled
-bundle cannot pass by rejecting source creation. On Windows, add the installed
-SDK's `bin` directory and GStreamer's `bin` directory to `PATH` before running CTest.
+Use `LIVEKIT_CAPTURE=none` when testing a standard bundle, or pass the selected
+source list when testing a custom bundle. On Windows, add the installed SDK's
+`bin` directory and, for GStreamer builds, GStreamer's `bin` directory to `PATH`
+before running CTest.
 
 ### Capture packaging in CI
 
@@ -208,15 +207,20 @@ or groups of scenarios:
   the local test room. It then verifies the disconnect and end-of-stream
   callbacks.
 - `capture-clock` repeatedly initializes the SDK, creates and publishes the
-  GPU-rendered clock capture source, starts and stops its frame pump, joins its
+  clock capture source, starts and stops its frame pump, joins its
   worker, unpublishes, disconnects, and shuts down. Each cycle must produce at
   least three frames, so the default 100-cycle run captures at least 300 frames
   (10 seconds of video at 30 fps).
-- `capture-pattern` exercises the same lifecycle with the GPU-rendered gradient
-  pattern capture source.
-- `capture-gstreamer` exercises the same lifecycle through an entirely
+- `capture-pattern` exercises the same lifecycle with the gradient pattern
+  capture source.
+- `capture-gstreamer-video` exercises the same lifecycle through an entirely
   software-based GStreamer pipeline (`videotestsrc` and `vp8enc`), including
   encoded-frame ingest and WebRTC passthrough.
+- `capture-gstreamer-audio` publishes mono PCM from GStreamer's synthetic
+  `audiotestsrc` through the audio pump. Each cycle must produce at least
+  three 10 ms audio frames.
+- `capture-tone` exercises the same audio lifecycle using the built-in tone
+  source.
 
 Each scenario reports process RSS and thread count at cycle 0, after warmup
 cycle 20, and after final cycle 100. Checkpoint sampling waits for the thread
@@ -250,7 +254,7 @@ scripts/memory-tester.sh --scenario video-track \
   --advisory-max-rss-growth-mib 8 --advisory-max-thread-growth 0
 ```
 
-Use `--scenario all` to run all nine scenarios, each in a fresh tester process:
+Use `--scenario all` to run every scenario in a fresh tester process:
 
 ```bash
 scripts/memory-tester.sh --scenario data-track
@@ -259,7 +263,9 @@ scripts/memory-tester.sh --scenario room-client-leave
 scripts/memory-tester.sh --scenario room-server-delete
 scripts/memory-tester.sh --scenario capture-clock
 scripts/memory-tester.sh --scenario capture-pattern
-scripts/memory-tester.sh --scenario capture-gstreamer
+scripts/memory-tester.sh --scenario capture-gstreamer-video
+scripts/memory-tester.sh --scenario capture-gstreamer-audio
+scripts/memory-tester.sh --scenario capture-tone
 scripts/memory-tester.sh --scenario all
 ```
 

@@ -38,7 +38,7 @@
 #include "room_proto_converter.h"
 
 #if LIVEKIT_CAPTURE_ENABLED
-#include "livekit/capture/capture_source.h"
+#include "livekit/capture/video_capture_source.h"
 #endif
 
 namespace livekit {
@@ -123,6 +123,8 @@ std::optional<FfiClient::AsyncId> ExtractAsyncId(const proto::FfiEvent& event) {
       return event.new_capture_source().async_id();
     case E::kJoinCapture:
       return event.join_capture().async_id();
+    case E::kNewAudioCaptureSource:
+      return event.new_audio_capture_source().async_id();
 
     // low-level data stream callbacks
     case E::kSendStreamHeader:
@@ -1542,7 +1544,7 @@ std::future<Result<std::string, std::string>> FfiClient::getSchemaAsync(std::uin
 
 namespace {
 
-using CreationOutcome = Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError>;
+using CreationOutcome = Result<std::shared_ptr<capture::VideoCaptureSource>, capture::CaptureError>;
 using JoinOutcome = Result<capture::CaptureResult, capture::CaptureError>;
 using ControlOutcome = Result<void, capture::CaptureError>;
 using CaptureError = capture::CaptureError;
@@ -1591,10 +1593,11 @@ JoinOutcome captureJoinResult(const proto::JoinCaptureCallback& callback) {
 
 } // namespace
 
-std::future<Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureError>> FfiClient::newCaptureSourceAsync(
-    proto::NewCaptureSourceRequest request, const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send) {
+std::future<Result<std::shared_ptr<capture::VideoCaptureSource>, capture::CaptureError>>
+FfiClient::newCaptureSourceAsync(proto::NewCaptureSourceRequest request,
+                                 const std::function<proto::FfiResponse(const proto::FfiRequest&)>& send) {
   if (!isInitialized()) {
-    return captureExceptionFuture<CreationOutcome>("CaptureSource::create: LiveKit is not initialized");
+    return captureExceptionFuture<CreationOutcome>("VideoCaptureSource::create: LiveKit is not initialized");
   }
   const AsyncId async_id = generateAsyncId();
   auto future = registerAsync<CreationOutcome>(
@@ -1606,18 +1609,19 @@ std::future<Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureErro
         const auto& callback = event.new_capture_source();
         try {
           if (callback.has_error()) {
-            throw std::runtime_error("CaptureSource::create: Rust source setup failed: " + callback.error());
+            throw std::runtime_error("VideoCaptureSource::create: Rust source setup failed: " + callback.error());
           }
           if (!callback.has_source()) {
-            throw std::runtime_error("CaptureSource::create: callback is missing source or error");
+            throw std::runtime_error("VideoCaptureSource::create: callback is missing source or error");
           }
           // Adopt before fulfilling the promise so abandoned futures release both handles.
-          promise.set_value(CreationOutcome::success(capture::CaptureSource::fromOwned(callback.source())));
+          promise.set_value(CreationOutcome::success(capture::VideoCaptureSource::fromOwned(callback.source())));
         } catch (...) {
           promise.set_exception(std::current_exception());
         }
       },
-      std::make_exception_ptr(std::runtime_error("CaptureSource::create: operation cancelled during SDK shutdown")));
+      std::make_exception_ptr(
+          std::runtime_error("VideoCaptureSource::create: operation cancelled during SDK shutdown")));
   request.set_request_async_id(async_id);
   proto::FfiRequest ffi_request;
   ffi_request.mutable_new_capture_source()->CopyFrom(request);
@@ -1629,7 +1633,7 @@ std::future<Result<std::shared_ptr<capture::CaptureSource>, capture::CaptureErro
     }
   } catch (const std::runtime_error& error) {
     cancelPendingByAsyncId(async_id);
-    return captureExceptionFuture<CreationOutcome>("CaptureSource::create: " + std::string(error.what()));
+    return captureExceptionFuture<CreationOutcome>("VideoCaptureSource::create: " + std::string(error.what()));
   } catch (...) {
     cancelPendingByAsyncId(async_id);
     throw;
@@ -1695,6 +1699,53 @@ std::future<Result<capture::CaptureResult, capture::CaptureError>> FfiClient::jo
   } catch (const std::runtime_error& error) {
     cancelPendingByAsyncId(async_id);
     return captureExceptionFuture<JoinOutcome>("CaptureSource::join: " + std::string(error.what()));
+  } catch (...) {
+    cancelPendingByAsyncId(async_id);
+    throw;
+  }
+  return future;
+}
+
+std::future<Result<std::shared_ptr<capture::AudioCaptureSource>, capture::CaptureError>>
+FfiClient::newAudioCaptureSourceAsync(proto::NewAudioCaptureSourceRequest request) {
+  using Outcome = Result<std::shared_ptr<capture::AudioCaptureSource>, capture::CaptureError>;
+  static constexpr const char* kOperation = "AudioCaptureSource::create: ";
+  if (!isInitialized()) {
+    return captureExceptionFuture<Outcome>(std::string(kOperation) + "LiveKit is not initialized");
+  }
+  const AsyncId async_id = generateAsyncId();
+  auto future = registerAsync<Outcome>(
+      async_id,
+      [async_id](const proto::FfiEvent& event) {
+        return event.has_new_audio_capture_source() && event.new_audio_capture_source().async_id() == async_id;
+      },
+      [](const proto::FfiEvent& event, std::promise<Outcome>& promise) {
+        try {
+          const auto& callback = event.new_audio_capture_source();
+          if (callback.has_error()) {
+            throw std::runtime_error(std::string(kOperation) + "Rust source setup failed: " + callback.error());
+          }
+          if (!callback.has_source()) {
+            throw std::runtime_error(std::string(kOperation) + "callback is missing source or error");
+          }
+          promise.set_value(Outcome::success(capture::AudioCaptureSource::fromOwned(callback.source())));
+        } catch (...) {
+          promise.set_exception(std::current_exception());
+        }
+      },
+      std::make_exception_ptr(std::runtime_error(std::string(kOperation) + "operation cancelled during SDK shutdown")));
+  request.set_request_async_id(async_id);
+  proto::FfiRequest ffi_request;
+  ffi_request.mutable_new_audio_capture_source()->CopyFrom(request);
+  try {
+    const auto response = sendRequest(ffi_request);
+    if (!response.has_new_audio_capture_source() || !response.new_audio_capture_source().IsInitialized() ||
+        response.new_audio_capture_source().async_id() != async_id) {
+      throw std::runtime_error("invalid new_audio_capture_source acknowledgement (missing or mismatched async_id)");
+    }
+  } catch (const std::runtime_error& error) {
+    cancelPendingByAsyncId(async_id);
+    return captureExceptionFuture<Outcome>(std::string(kOperation) + error.what());
   } catch (...) {
     cancelPendingByAsyncId(async_id);
     throw;
