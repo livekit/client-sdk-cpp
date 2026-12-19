@@ -63,6 +63,7 @@ class OwnedDataTrackStream;
 
 struct RoomOptions;
 struct DataStreamOptions;
+struct PublisherBitrate;
 struct TrackPublishOptions;
 
 using FfiCallbackFn = void (*)(const uint8_t*, size_t);
@@ -129,6 +130,10 @@ public:
                                                    const RoomOptions& options);
   std::future<proto::ConnectCallback> connectAsync(const std::string& url, const std::string& token,
                                                    const RoomOptions& options, const DataStreamOptions& data_stream);
+
+  std::future<proto::ConnectCallback> connectAsync(const std::string& url, const std::string& token,
+                                                   const RoomOptions& options, const DataStreamOptions& data_stream,
+                                                   const PublisherBitrate* bitrate);
 
   std::future<void> disconnectAsync(uintptr_t room_handle, DisconnectReason reason);
 

@@ -500,6 +500,13 @@ std::future<proto::ConnectCallback> FfiClient::connectAsync(const std::string& u
 std::future<proto::ConnectCallback> FfiClient::connectAsync(const std::string& url, const std::string& token,
                                                             const RoomOptions& options,
                                                             const DataStreamOptions& data_stream) {
+  return connectAsync(url, token, options, data_stream, nullptr);
+}
+
+std::future<proto::ConnectCallback> FfiClient::connectAsync(const std::string& url, const std::string& token,
+                                                            const RoomOptions& options,
+                                                            const DataStreamOptions& data_stream,
+                                                            const PublisherBitrate* bitrate) {
   // Generate client-side async_id first
   const AsyncId async_id = generateAsyncId();
 
@@ -527,7 +534,7 @@ std::future<proto::ConnectCallback> FfiClient::connectAsync(const std::string& u
   connect->set_url(url);
   connect->set_token(token);
   connect->set_request_async_id(async_id);
-  connect->mutable_options()->CopyFrom(toProto(options, data_stream));
+  connect->mutable_options()->CopyFrom(toProto(options, data_stream, bitrate));
 
   LK_LOG_DEBUG(
       "[FfiClient] connectAsync: auto_subscribe={}, adaptive_stream={}, dynacast={}, "

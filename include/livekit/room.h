@@ -88,6 +88,23 @@ struct DataStreamOptions {
   std::optional<std::uint64_t> max_payload_byte_length;
 };
 
+/// @brief Bandwidth-estimator constraints for a publisher connection, in bits per second.
+///
+/// Set at least one field. Values must be in [1,000, 2,147,483,647] with
+/// min <= start <= max when the corresponding fields are set. Explicit start
+/// and max must be at least 5,000; a lower min cannot reduce WebRTC's floor.
+/// Start must be a multiple of 1,000 so the estimator and SDP use the same estimate.
+/// The Rust core validates these constraints before connecting.
+struct PublisherBitrate {
+  /// Initial estimate and first video offer's startup hint. WebRTC can reapply
+  /// this value on network route changes. Unset preserves automatic startup.
+  std::optional<std::uint64_t> start_bitrate_bps;
+  /// Estimator floor; can force sending above measured capacity.
+  std::optional<std::uint64_t> min_bitrate_bps;
+  /// Estimator cap, additionally constrained by negotiated SDP limits.
+  std::optional<std::uint64_t> max_bitrate_bps;
+};
+
 /// Top-level room connection options.
 struct RoomOptions {
   /// If true (default), automatically subscribe to all remote tracks.
@@ -203,6 +220,16 @@ public:
   /// @return True if connected; false if initialization or connection fails.
   bool connect(const std::string& url, const std::string& token, const RoomOptions& options,
                const DataStreamOptions& data_stream);
+
+  /// Connect with opt-in bandwidth constraints for the publisher connection.
+  ///
+  /// Each new publisher connection uses these constraints before its first offer,
+  /// including after a full reconnect. Signal resume and renegotiation keep the
+  /// existing estimate. Congestion control continues to adapt.
+  ///
+  /// Use @ref connect to retain the SDK defaults. The Rust core validates bitrate.
+  bool connectWithPublisherBitrate(const std::string& url, const std::string& token, const RoomOptions& options,
+                                   const PublisherBitrate& bitrate, const DataStreamOptions& data_stream = {});
 
   /// Disconnect from the room.
   ///
@@ -377,6 +404,9 @@ public:
 
 private:
   friend struct RoomTestAccess;
+
+  bool connectImpl(const std::string& url, const std::string& token, const RoomOptions& options,
+                   const DataStreamOptions& data_stream, const PublisherBitrate* bitrate);
 
   mutable std::mutex lock_;
   ConnectionState connection_state_ = ConnectionState::Disconnected;
