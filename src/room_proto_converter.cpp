@@ -338,7 +338,25 @@ proto::KeyProviderOptions toProto(const KeyProviderOptions& in) {
 proto::RoomOptions toProto(const RoomOptions& in) { return toProto(in, DataStreamOptions{}); }
 
 proto::RoomOptions toProto(const RoomOptions& in, const DataStreamOptions& data_stream) {
+  return toProto(in, data_stream, nullptr);
+}
+
+proto::RoomOptions toProto(const RoomOptions& in, const DataStreamOptions& data_stream,
+                           const PublisherBitrate* publisher_bitrate) {
   proto::RoomOptions out;
+  if (publisher_bitrate) {
+    const auto& value = *publisher_bitrate;
+    auto* bitrate = out.mutable_publisher_bitrate();
+    if (value.start_bitrate_bps) {
+      bitrate->set_start_bitrate_bps(*value.start_bitrate_bps);
+    }
+    if (value.min_bitrate_bps) {
+      bitrate->set_min_bitrate_bps(*value.min_bitrate_bps);
+    }
+    if (value.max_bitrate_bps) {
+      bitrate->set_max_bitrate_bps(*value.max_bitrate_bps);
+    }
+  }
   out.set_auto_subscribe(in.auto_subscribe);
   if (in.adaptive_stream) {
     out.set_adaptive_stream(*in.adaptive_stream);

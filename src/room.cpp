@@ -118,6 +118,16 @@ bool Room::connect(const std::string& url, const std::string& token, const RoomO
 
 bool Room::connect(const std::string& url, const std::string& token, const RoomOptions& options,
                    const DataStreamOptions& data_stream) {
+  return connectImpl(url, token, options, data_stream, nullptr);
+}
+
+bool Room::connectWithPublisherBitrate(const std::string& url, const std::string& token, const RoomOptions& options,
+                                       const PublisherBitrate& bitrate, const DataStreamOptions& data_stream) {
+  return connectImpl(url, token, options, data_stream, &bitrate);
+}
+
+bool Room::connectImpl(const std::string& url, const std::string& token, const RoomOptions& options,
+                       const DataStreamOptions& data_stream, const PublisherBitrate* bitrate) {
   TRACE_EVENT0("livekit", "Room::connect");
 
   if (!FfiClient::instance().isInitialized()) {
@@ -141,7 +151,7 @@ bool Room::connect(const std::string& url, const std::string& token, const RoomO
       listener_id_ = listenerId;
     }
 
-    auto fut = FfiClient::instance().connectAsync(url, token, options, data_stream);
+    auto fut = FfiClient::instance().connectAsync(url, token, options, data_stream, bitrate);
     auto connectCb = fut.get(); // fut will throw if it fails to connect to the room
 
     const auto& owned_room = connectCb.result().room();

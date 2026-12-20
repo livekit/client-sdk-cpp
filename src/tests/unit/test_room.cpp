@@ -419,3 +419,90 @@ TEST_F(RoomTest, DisconnectAfterServerDisconnectCleansUpWithoutDuplicateNotifica
 }
 
 } // namespace livekit::test
+
+namespace livekit::test {
+
+TEST(RoomOptionsTest, PublisherBitratePreservesPresenceAndValues) {
+  RoomOptions options;
+  EXPECT_FALSE(toProto(options).has_publisher_bitrate());
+  EXPECT_FALSE(toProto(options, {}).has_publisher_bitrate());
+  PublisherBitrate bitrate{7'500'000, 1'234'000, 16'789'000};
+  const auto encoded = toProto(options, {}, &bitrate);
+  ASSERT_TRUE(encoded.has_publisher_bitrate());
+  EXPECT_EQ(encoded.publisher_bitrate().start_bitrate_bps(), 7'500'000U);
+  EXPECT_EQ(encoded.publisher_bitrate().min_bitrate_bps(), 1'234'000U);
+  EXPECT_EQ(encoded.publisher_bitrate().max_bitrate_bps(), 16'789'000U);
+
+  bitrate = PublisherBitrate{std::nullopt, std::nullopt, 16'789'000};
+  const auto cap_only = toProto(options, {}, &bitrate);
+  EXPECT_FALSE(cap_only.publisher_bitrate().has_start_bitrate_bps());
+  EXPECT_FALSE(cap_only.publisher_bitrate().has_min_bitrate_bps());
+  EXPECT_EQ(cap_only.publisher_bitrate().max_bitrate_bps(), 16'789'000U);
+}
+
+TEST(RoomOptionsTest, PublisherBitrateCoexistsWithDataStreamLimit) {
+  const RoomOptions options;
+  const DataStreamOptions data_stream{0};
+  const PublisherBitrate bitrate{std::nullopt, std::nullopt, 1'000'000};
+  const auto encoded = toProto(options, data_stream, &bitrate);
+  ASSERT_TRUE(encoded.has_data_stream());
+  ASSERT_TRUE(encoded.data_stream().has_max_payload_byte_length());
+  EXPECT_EQ(encoded.data_stream().max_payload_byte_length(), 0U);
+  ASSERT_TRUE(encoded.has_publisher_bitrate());
+  EXPECT_EQ(encoded.publisher_bitrate().max_bitrate_bps(), 1'000'000U);
+  EXPECT_FALSE(toProto(options, data_stream).has_publisher_bitrate());
+}
+
+TEST(RoomOptionsTest, PublisherBitrateInvalidValuesReachCoreValidation) {
+  RoomOptions options;
+  PublisherBitrate bitrate{};
+  EXPECT_TRUE(toProto(options, {}, &bitrate).has_publisher_bitrate());
+  bitrate = PublisherBitrate{0, 2'000, 1'000};
+  const auto encoded = toProto(options, {}, &bitrate);
+  EXPECT_TRUE(encoded.publisher_bitrate().has_start_bitrate_bps());
+  EXPECT_EQ(encoded.publisher_bitrate().start_bitrate_bps(), 0U);
+  EXPECT_EQ(encoded.publisher_bitrate().min_bitrate_bps(), 2'000U);
+  EXPECT_EQ(encoded.publisher_bitrate().max_bitrate_bps(), 1'000U);
+}
+
+TEST(RoomOptionsTest, PublisherBitrateUsesPublicWireField) {
+  RoomOptions options;
+  const PublisherBitrate bitrate{std::nullopt, std::nullopt, 1'000};
+  auto encoded = toProto(options, {}, &bitrate);
+  // Isolate the optional extension from the other default RoomOptions fields.
+  proto::RoomOptions wire;
+  *wire.mutable_publisher_bitrate() = encoded.publisher_bitrate();
+  EXPECT_EQ(wire.SerializeAsString(), std::string("\x62\x03\x18\xe8\x07", 5));
+}
+
+TEST(RoomOptionsTest, PublisherBitrateSerializationCost) {
+  constexpr int kIterations = 10'000;
+  RoomOptions options;
+  const PublisherBitrate bitrate{7'500'000, 1'234'000, 16'789'000};
+  for (const bool configured : {false, true}) {
+    std::size_t total_bytes = 0;
+    const auto start = std::chrono::steady_clock::now();
+    for (int iteration = 0; iteration < kIterations; ++iteration) {
+      total_bytes += toProto(options, {}, configured ? &bitrate : nullptr).SerializeAsString().size();
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start);
+    EXPECT_GT(total_bytes, 0U);
+    RecordProperty(configured ? "configured_ns_per_call" : "default_ns_per_call",
+                   std::to_string(elapsed.count() / kIterations));
+  }
+}
+
+TEST_F(RoomTest, PublisherBitrateFailureReleasesRoomState) {
+  for (int iteration = 0; iteration < 25; ++iteration) {
+    Room room;
+    RoomOptions options;
+    const PublisherBitrate bitrate{0, std::nullopt, std::nullopt};
+    EXPECT_FALSE(room.connectWithPublisherBitrate("not-a-url", "not-a-token", options, bitrate));
+    EXPECT_TRUE(room.localParticipant().expired());
+    EXPECT_TRUE(room.remoteParticipants().empty());
+    EXPECT_FALSE(RoomTestAccess::hasRoomHandle(room));
+    EXPECT_EQ(RoomTestAccess::listenerId(room), 0);
+  }
+}
+
+} // namespace livekit::test
