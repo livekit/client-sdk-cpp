@@ -626,33 +626,6 @@ struct TokenRefreshedEvent {
 /// Fired when the room has reached end-of-stream (no more events).
 struct RoomEosEvent {};
 
-/// Fired when a data stream header is received.
-struct DataStreamHeaderReceivedEvent {
-  /// Identity of the participant that sent the stream.
-  std::string participant_identity;
-
-  /// Parsed header data.
-  DataStreamHeaderData header;
-};
-
-/// Fired when a data stream chunk is received.
-struct DataStreamChunkReceivedEvent {
-  /// Identity of the participant that sent the stream.
-  std::string participant_identity;
-
-  /// Chunk payload and metadata.
-  DataStreamChunkData chunk;
-};
-
-/// Fired when a data stream trailer is received.
-struct DataStreamTrailerReceivedEvent {
-  /// Identity of the participant that sent the stream.
-  std::string participant_identity;
-
-  /// Trailer metadata describing the stream termination.
-  DataStreamTrailerData trailer;
-};
-
 /// Fired when a data channel's buffered amount falls below its low threshold.
 struct DataChannelBufferedAmountLowThresholdChangedEvent {
   /// Data channel kind (reliable or lossy).
@@ -664,7 +637,11 @@ struct DataChannelBufferedAmountLowThresholdChangedEvent {
 
 /// Fired when a high-level byte stream reader is opened.
 struct ByteStreamOpenedEvent {
-  /// Handle to the underlying byte stream reader.
+  /// Always 0.
+  ///
+  /// @deprecated The reader handle is owned and consumed by the
+  /// ByteStreamReader the SDK passes to the handler registered with
+  /// Room::registerByteStreamHandler(); use that reader instead.
   std::uint64_t reader_handle = 0;
 
   /// Identity of the participant that opened the stream.
@@ -673,7 +650,11 @@ struct ByteStreamOpenedEvent {
 
 /// Fired when a high-level text stream reader is opened.
 struct TextStreamOpenedEvent {
-  /// Handle to the underlying text stream reader.
+  /// Always 0.
+  ///
+  /// @deprecated The reader handle is owned and consumed by the
+  /// TextStreamReader the SDK passes to the handler registered with
+  /// Room::registerTextStreamHandler(); use that reader instead.
   std::uint64_t reader_handle = 0;
 
   /// Identity of the participant that opened the stream.

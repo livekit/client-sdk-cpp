@@ -149,7 +149,7 @@ ctest --test-dir build-packaging-tests -C Debug --output-on-failure -L packaging
 
 Use `LIVEKIT_EXPECT_CAPTURE=OFF` when testing a standard bundle. A mismatch
 between the expected capability and the installed header fails the test. In
-capture-enabled CI release jobs, the expectation is explicitly `ON`; a disabled
+capture packaging jobs, the expectation is explicitly `ON`; a disabled
 bundle cannot pass by rejecting source creation. On Windows, add the installed
 SDK's `bin` directory and GStreamer's `bin` directory to `PATH` before running CTest.
 
@@ -163,14 +163,15 @@ capture-supported platform.
 Intel macOS CI runs the standard SDK tests only; capture builds and checks are
 not supported on that platform.
 
-Nightly runs and releases also check singleton and pair combinations on
+Nightly runs also check singleton and pair combinations on
 Ubuntu 24.04 x64, macOS arm64, and Windows x64 using `test-capture-variants`.
 These builds reuse the C++ build tree without compiling the unit/integration
 suites. Pattern and clock builds run before GStreamer installation. Linux uses
 Mesa software Vulkan. Pixel-source creation must succeed on Linux and macOS;
 Windows allows an explicit missing-adapter error for enabled pixel sources.
-All-sources bundles are checked on every capture-supported platform. Releases
-also verify the final bundle's version metadata before publication.
+All-sources bundles are checked on every capture-supported platform. Release jobs
+verify version metadata on the standard bundle only. They build capture bundles
+and check their exported symbols, but skip capture packaging tests.
 
 Cargo caches include the build configuration, build type, and source selection.
 Each selective variant has its own cache, saved after its installed-bundle check

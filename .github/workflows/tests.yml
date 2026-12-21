@@ -418,7 +418,10 @@ jobs:
               --repo livekit/livekit-cli \
               --pattern "*_windows_amd64.zip" \
               --output "$RUNNER_TEMP/lk.zip"
-            unzip -o "$RUNNER_TEMP/lk.zip" -d "$install_dir"
+            # unzip is not on every Windows runner image. Use the bsdtar that
+            # ships with Windows, by full path: the plain `tar` in Git Bash is
+            # GNU tar, which cannot read zip files.
+            "$SYSTEMROOT/System32/tar.exe" -xf "$RUNNER_TEMP/lk.zip" -C "$install_dir"
             # GITHUB_PATH updates apply to subsequent steps only; export PATH here
             # so lk --version in this step succeeds.
             echo "$install_dir" >> "$GITHUB_PATH"
