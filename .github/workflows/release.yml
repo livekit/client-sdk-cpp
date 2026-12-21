@@ -57,7 +57,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           persist-credentials: false
       - id: verwalter
-        uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
         with:
           command: gate
 
@@ -78,7 +78,7 @@ jobs:
 
       - name: Preview release metadata
         id: preview
-        uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
         with:
           command: release
           args: --package livekit-sdk
@@ -335,23 +335,14 @@ jobs:
       # complete directory. Omitting --package on upload protects public files.
       - name: Create or resume draft
         id: draft
-        uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
         with:
           command: release
-
-      # Context: Verwalter uses packagename + tag as release title. C++ convention is just tag.
-      # If/when Verwalter supports configuring this upstream, this stage can be removed
-      - name: Rename GitHub release title
-        if: steps.draft.outputs.released == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ fromJSON(steps.draft.outputs.releases)[0].tag }}
-        run: gh release edit "$TAG" --title "$TAG"
 
       - name: Attach assets and publish
         id: publish
         if: steps.draft.outputs.released == 'true'
-        uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
         with:
           command: release
           args: --asset release-assets --publish
@@ -367,7 +358,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           fetch-depth: 0
 
-      - uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+      - uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
         with:
           command: status
           args: --check
