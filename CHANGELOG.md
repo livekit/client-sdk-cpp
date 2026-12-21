@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.0
+
+### Minor Changes
+
+- Support dynacast for data tracks: when `RoomOptions::dynacast` is enabled and the server reports zero subscribers, `LocalDataTrack::tryPush()` succeeds but drops the frame. Call the new `LocalDataTrack::hasSubscribers()` to skip producing frames that no one receives. - [#323](https://github.com/livekit/client-sdk-cpp/pull/323) ([@stephen-derosa](https://github.com/stephen-derosa))
+
 ## 1.14.0
 
 ### Minor Changes
