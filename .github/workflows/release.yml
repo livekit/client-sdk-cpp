@@ -339,6 +339,15 @@ jobs:
         with:
           command: release
 
+      # Context: Verwalter uses packagename + tag as release title. C++ convention is just tag.
+      # If/when Verwalter supports configuring this upstream, this stage can be removed
+      - name: Rename GitHub release title
+        if: steps.draft.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ fromJSON(steps.draft.outputs.releases)[0].tag }}
+        run: gh release edit "$TAG" --title "$TAG"
+
       - name: Attach assets and publish
         id: publish
         if: steps.draft.outputs.released == 'true'

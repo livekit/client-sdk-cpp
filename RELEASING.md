@@ -27,7 +27,8 @@ for common commands.
    Verwalter regenerates the PR on each push.
 2. Merge the PR and follow **Release SDK** in GitHub Actions. Once the builds
    and docs pass, Verwalter creates the `v<version>` tag, attaches the archives
-   to a draft, and publishes it automatically.
+   to a draft, and publishes it automatically. Stable and RC releases use
+   the full tag as their GitHub release title.
 3. Check that `verify` and `publish-docs` both succeeded. The latter uploads
    the versioned and latest [API reference](https://docs.livekit.io/reference/client-sdk-cpp/)
    to S3 and invalidates the CloudFront cache.
