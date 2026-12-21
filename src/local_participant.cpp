@@ -21,6 +21,8 @@
 #include <mutex>
 #include <stdexcept>
 
+#include "data_stream_proto_converter.h"
+#include "data_stream_writer_registry.h"
 #include "data_track.pb.h"
 #include "ffi.pb.h"
 #include "ffi_client.h"
@@ -65,7 +67,17 @@ LocalParticipant::LocalParticipant(FfiHandle handle, std::string sid, std::strin
                                    std::string metadata, std::unordered_map<std::string, std::string> attributes,
                                    ParticipantKind kind, DisconnectReason reason)
     : Participant(std::move(handle), std::move(sid), std::move(name), std::move(identity), std::move(metadata),
-                  std::move(attributes), kind, reason) {}
+                  std::move(attributes), kind, reason),
+      stream_writers_(std::make_shared<detail::StreamWriterRegistry>(static_cast<std::uint64_t>(ffiHandleId()))) {}
+
+LocalParticipant::~LocalParticipant() { stream_writers_->closeAll(); }
+
+void LocalParticipant::setConnectionState(ConnectionState state) noexcept {
+  connection_state_.store(state, std::memory_order_release);
+  if (state == ConnectionState::Disconnected) {
+    stream_writers_->closeAll();
+  }
+}
 
 void LocalParticipant::publishData(const std::vector<std::uint8_t>& payload, bool reliable,
                                    const std::vector<std::string>& destination_identities, const std::string& topic) {
@@ -84,6 +96,116 @@ void LocalParticipant::publishData(const std::vector<std::uint8_t>& payload, boo
                                                     destination_identities, topic);
 
   fut.get();
+}
+
+std::uint64_t LocalParticipant::dataStreamHandle(const char* operation) const {
+  if (!FfiClient::instance().isInitialized()) {
+    throw DataStreamError(std::string("LocalParticipant::") + operation + ": LiveKit is not initialized");
+  }
+  // Fail fast after a known disconnect. This narrows, but cannot close, the
+  // race with session teardown: the pinned Rust FFI can still panic if the
+  // session disappears after this check, which terminates the process.
+  // Closing that race requires the Rust send entry points to return an error.
+  if (connectionState() == ConnectionState::Disconnected) {
+    throw DataStreamError(std::string("LocalParticipant::") + operation + ": not connected");
+  }
+  const auto handle_id = ffiHandleId();
+  if (handle_id == 0) {
+    throw DataStreamError(std::string("LocalParticipant::") + operation + ": invalid FFI handle");
+  }
+  // These sends block until the FFI reports completion. Calling one from a
+  // stream handler or RoomDelegate callback ties up an event-delivery thread
+  // for the whole send, stalling room event processing. Warn once, as the
+  // reader path does.
+  if (!warned_callback_thread_.load(std::memory_order_relaxed) && isOnFfiCallbackThread()) {
+    warned_callback_thread_.store(true, std::memory_order_relaxed);
+    LK_LOG_WARN(
+        "LocalParticipant::{} called on the SDK event thread; this blocks room event delivery "
+        "until the send completes. Send from a separate thread instead.",
+        operation);
+  }
+  return static_cast<std::uint64_t>(handle_id);
+}
+
+namespace {
+
+/// Runs a one-shot data stream send, reporting every expected failure as
+/// DataStreamError.
+///
+/// Only the send callbacks raise DataStreamError on their own. Cancellation
+/// (AsyncCancelledError, raised when the SDK shuts down with a send in flight)
+/// and synchronous FFI request failures would otherwise escape as plain
+/// std::runtime_error, past callers catching the documented type.
+template <typename Fn>
+auto sendOrThrowDataStreamError(const char* operation, Fn&& fn) -> decltype(fn()) {
+  try {
+    return fn();
+  } catch (const DataStreamError&) {
+    throw;
+  } catch (const std::exception& e) {
+    throw DataStreamError(std::string("LocalParticipant::") + operation + ": " + e.what());
+  }
+}
+
+} // namespace
+
+TextStreamInfo LocalParticipant::sendText(const std::string& text, const std::string& topic,
+                                          const SendTextOptions& options) {
+  const auto handle_id = dataStreamHandle("sendText");
+  return sendOrThrowDataStreamError("sendText", [&] {
+    auto fut = FfiClient::instance().sendTextAsync(handle_id, text, toProto(topic, options));
+    return fromProto(fut.get());
+  });
+}
+
+ByteStreamInfo LocalParticipant::sendBytes(const std::vector<std::uint8_t>& data, const std::string& topic,
+                                           const SendByteOptions& options) {
+  const auto handle_id = dataStreamHandle("sendBytes");
+  return sendOrThrowDataStreamError("sendBytes", [&] {
+    auto fut = FfiClient::instance().sendBytesAsync(handle_id, data, toProto(topic, options));
+    return fromProto(fut.get());
+  });
+}
+
+ByteStreamInfo LocalParticipant::sendFile(const std::string& path, const std::string& topic,
+                                          const SendByteOptions& options) {
+  const auto handle_id = dataStreamHandle("sendFile");
+  proto::StreamByteOptions proto_options = toProto(topic, options);
+  if (!options.name) {
+    // Basename of a UTF-8 path. Done on the string rather than via
+    // std::filesystem so non-ASCII names survive on Windows.
+#ifdef _WIN32
+    const auto slash = path.find_last_of("/\\");
+#else
+    const auto slash = path.find_last_of('/');
+#endif
+    auto basename = slash == std::string::npos ? path : path.substr(slash + 1);
+    // A trailing separator leaves nothing to name the stream; let the SDK
+    // default apply rather than sending an empty name.
+    if (!basename.empty()) {
+      proto_options.set_name(std::move(basename));
+    }
+  }
+  return sendOrThrowDataStreamError("sendFile", [&] {
+    auto fut = FfiClient::instance().sendFileAsync(handle_id, path, proto_options);
+    return fromProto(fut.get());
+  });
+}
+
+std::unique_ptr<TextStreamWriter> LocalParticipant::streamText(const std::string& topic,
+                                                               const StreamTextOptions& options) {
+  (void)dataStreamHandle("streamText");
+  std::unique_ptr<TextStreamWriter> writer(new TextStreamWriter(TextStreamWriter::FactoryTag{}, *this, topic, options));
+  writer->open();
+  return writer;
+}
+
+std::unique_ptr<ByteStreamWriter> LocalParticipant::streamBytes(const std::string& topic,
+                                                                const StreamByteOptions& options) {
+  (void)dataStreamHandle("streamBytes");
+  std::unique_ptr<ByteStreamWriter> writer(new ByteStreamWriter(ByteStreamWriter::FactoryTag{}, *this, topic, options));
+  writer->open();
+  return writer;
 }
 
 void LocalParticipant::publishDtmf(int code, const std::string& digit) {
@@ -394,6 +516,7 @@ void LocalParticipant::unregisterRpcMethod(const std::string& method_name) {
 }
 
 void LocalParticipant::shutdown() {
+  setConnectionState(ConnectionState::Disconnected);
   // Mark as shutting down and wait for all active invocations to complete
   {
     std::unique_lock<std::mutex> lock(rpc_state_->mutex);

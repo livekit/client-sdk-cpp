@@ -174,15 +174,6 @@ public:
   // Data streams
   // ------------------------------------------------------------------
 
-  /// Called when a data stream header is received.
-  virtual void onDataStreamHeaderReceived(Room&, const DataStreamHeaderReceivedEvent&) {}
-
-  /// Called when a data stream chunk is received.
-  virtual void onDataStreamChunkReceived(Room&, const DataStreamChunkReceivedEvent&) {}
-
-  /// Called when a data stream trailer is received.
-  virtual void onDataStreamTrailerReceived(Room&, const DataStreamTrailerReceivedEvent&) {}
-
   /// Called when a data channel's buffered amount falls below its low threshold.
   virtual void onDataChannelBufferedAmountLowThresholdChanged(
       Room&, const DataChannelBufferedAmountLowThresholdChangedEvent&) {}

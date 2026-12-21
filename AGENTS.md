@@ -56,7 +56,7 @@ The SDK has three categories of threads:
 1. Completes any pending async `std::promise` matched by `async_id`.
 2. Invokes all registered `FfiClient` listeners (including `Room::onEvent`).
 
-All `RoomDelegate` callbacks and stream handler callbacks (e.g., `registerTextStreamHandler`) are invoked on this FFI callback thread. **Handlers must not block**; spawn a background thread if synchronous work is needed.
+All `RoomDelegate` callbacks and stream handler callbacks (e.g., `registerTextStreamHandler`) are invoked on this FFI callback thread. **Handlers must not block**; spawn a background thread if synchronous work is needed. Read data streams on an application thread; see the reader API documentation in `include/livekit/data_stream.h`.
 
 **Per-subscription reader threads** — `SubscriptionThreadDispatcher` creates a dedicated `std::thread` for each active audio, video, or data track subscription. These threads block on `AudioStream::read()`, `VideoStream::read()`, or `DataTrackStream::read()` and invoke the registered `AudioFrameCallback`, `VideoFrameCallback`, or `DataFrameCallback` on that reader thread — not on the FFI callback thread. A hard limit of 20 concurrent reader threads is enforced.
 
@@ -76,7 +76,8 @@ All `RoomDelegate` callbacks and stream handler callbacks (e.g., `registerTextSt
 | `VideoSource::captureFrame` | No | Not safe to call concurrently from multiple threads. |
 | `LocalAudioTrack` / `LocalVideoTrack` | No | Thin `sendRequest` wrappers with no internal synchronization. |
 | `LocalDataTrack::tryPush` | No | Thin `sendRequest` wrapper with no internal synchronization. |
-| `TextStreamWriter` / `ByteStreamWriter` | Serialized | `write()` is serialized by an internal `write_mutex_`. |
+| `TextStreamReader` / `ByteStreamReader` | Yes | Read on an application thread. Do not access `info()` concurrently with reading. See `include/livekit/data_stream.h` for consumption rules. |
+| `LocalParticipant::sendText` / `sendBytes` / `sendFile` | Yes | Independent async FFI requests; each call blocks its caller until its own callback arrives. They throw `DataStreamError` once the room has disconnected rather than reaching the FFI. |
 
 ### Directory Layout
 Be sure to update the directory layout in this file if the directory layout changes.
@@ -132,7 +133,7 @@ To create an installable SDK bundle, use the same build command with
 Capture sources are selected with `LIVEKIT_CAPTURE` / `--capture[=list]`:
 `none`, `all`, or a comma-separated subset of `gstreamer`, `pattern`, `clock`.
 `LIVEKIT_CAPTURE_ENABLED` is 0 or 1. Release workflows publish separate
-`-capture` bundles (all sources) and validate them via `src/tests/packaging/`.
+`-capture` bundles (all sources) and check their exported symbols.
 
 Rust FFI outputs live under `client-sdk-rust/target/cpp-<feature-hash>/` to isolate
 Cargo feature configurations. Set `CARGO_TARGET_DIR` to override the root;
@@ -260,7 +261,7 @@ Rules for new code:
   `livekit` target.  Use `LIVEKIT_API` to export.
 
 The exported ABI is enforced by `.github/scripts/check_no_private_symbols.py`,
-run from the `make-release.yml` "Symbol leak check" CI step so a leak blocks
+run from the `release.yml` "Symbol leak check" CI step so a leak blocks
 the release build itself (it does not run on regular pushes/PRs). The script
 fails if `nm`/`dumpbin` reports any exported symbol matching a forbidden
 substring (including private dependency namespaces and generated UniFFI
@@ -287,7 +288,8 @@ with the same library loaded elsewhere in the host process.
 ### Public API Documentation (Doxygen)
 
 The public API (`include/livekit/*.h`) is what consumers read first and is also
-published as a Doxygen site (`docs/doxygen/Doxyfile`, `.github/workflows/docs.yml`).
+published as a Doxygen site (`docs/doxygen/Doxyfile`, `.github/workflows/docs.yml`,
+`.github/workflows/release.yml`).
 Every doc comment in `include/livekit/` must use the rules below, and PRs that
 add or modify public symbols are gated on these rules during review.
 
@@ -411,49 +413,9 @@ When adding new client facing functionality, add benchmarking to understand the 
 
 ### CI Workflow Structure
 
-`ci.yml` is the PR-review aggregator. It computes path changes once with
-`dorny/paths-filter` and conditionally calls reusable workflows for the
-expensive stages. Manual `workflow_dispatch` runs intentionally opt back into
-all filtered stages; normal pull requests and pushes use the path filters.
-
-
-- `.github/workflows/ci.yml` — Top-level PR/push/manual aggregator and path
-  filter owner.
-- `.github/workflows/builds.yml` — Reusable SDK and example-collection build
-  matrix. Each platform job builds and uploads the standard SDK, validating its
-  installed bundle only on `main`, then enables capture in the same CMake tree
-  and produces a separate capture bundle. Save the Cargo target cache only
-  after both builds complete.
-- `.github/workflows/tests.yml` — Reusable unit/integration test matrix.
-  Each platform job builds a standard SDK (validating its installed bundle only
-  on `main`), then rebuilds with capture enabled and runs the complete test
-  suite once.
-  Capture bundle packaging runs on `main`, in nightly tests, and in releases.
-  Nightly tests and releases check singleton and pair variants on Ubuntu 24.04
-  x64, macOS arm64, and Windows x64. All three check all-sources bundles on
-  every capture-supported platform.
-  The build, test, and release jobs use the shared actions under
-  `.github/actions/`; keep platform-specific build and bundle checks there.
-- `.github/workflows/cpp-tools.yml` — Reusable SDK-specific `clang-format` and
-  `clang-tidy` workflow. It prepares the build environment and invokes the
-  project wrappers backed by the shared `cpp-tools` scripts.
-- `.github/workflows/docs.yml` — Reusable Doxygen docs validation, deploy
-  credential check on trusted `main` pushes, and stable-release publishing.
-- `.github/workflows/rust-release-check.yml` — Reusable check that the pinned
- `client-sdk-rust` submodule commit maps to a published release. Gated by the
- `rust_submodule` path filter so it only runs on a submodule bump, runs in
- parallel, and is intentionally not a dependency of `builds`/`tests` so
- developer iteration against an unreleased Rust commit still gets build
- feedback.
-- `.github/workflows/license_check.yml` — Cheap license check, run on every CI
-  invocation.
-
-The `tests.yml` e2e jobs consume two external, pinned composite actions:
-`livekit/dev-server-action` (local `livekit-server`) and
-`livekit/token-server-action` (a real `/createToken` endpoint used by
-`TokenSourceEndpointConnectTest`). Both are referenced by commit SHA. The token
-server action lives in its own repo on purpose — it is general-purpose like
-`dev-server-action` and is not bundled here.
+Read `.github/workflows` for current workflows and trigger behavior.
+See `docs/RELEASING.md` for release workflow specific using 
+[Verwalter](https://github.com/livekit/verwalter).
 
 When adding or renaming files that affect a CI stage, update the matching
 `ci.yml` `changes` filter in the same PR. For example, new build scripts,
