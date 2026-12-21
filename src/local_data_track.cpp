@@ -21,7 +21,6 @@
 #include "ffi.pb.h"
 #include "ffi_client.h"
 #include "livekit/data_track_error.h"
-#include "lk_log.h"
 
 namespace livekit {
 
@@ -72,6 +71,19 @@ Result<void, LocalDataTrackTryPushError> LocalDataTrack::tryPush(const std::uint
     return Result<void, LocalDataTrackTryPushError>::failure(
         LocalDataTrackTryPushError{LocalDataTrackTryPushErrorCode::INTERNAL, e.what()});
   }
+}
+
+bool LocalDataTrack::hasSubscribers() const {
+  if (!handle_.valid()) {
+    return false;
+  }
+
+  proto::FfiRequest req;
+  auto* msg = req.mutable_local_data_track_has_subscribers();
+  msg->set_track_handle(static_cast<std::uint64_t>(handle_.get()));
+
+  const proto::FfiResponse resp = FfiClient::instance().sendRequest(req);
+  return resp.local_data_track_has_subscribers().has_subscribers();
 }
 
 bool LocalDataTrack::isPublished() const {

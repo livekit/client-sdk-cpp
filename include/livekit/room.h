@@ -112,7 +112,8 @@ struct RoomOptions {
   /// If unset, the Rust SDK default is used.
   std::optional<bool> adaptive_stream;
 
-  /// Enable dynacast (server sends optimal layers depending on subscribers).
+  /// Enable dynacast to send video layers based on subscriber demand and pause
+  /// data track sending when a compatible server reports zero subscribers.
   ///
   /// @see https://docs.livekit.io/transport/media/publish/#dynacast
   bool dynacast = false;
