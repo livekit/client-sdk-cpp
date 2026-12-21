@@ -50,7 +50,7 @@ jobs:
               - vcpkg.json
               - .github/workflows/ci.yml
               - .github/workflows/builds.yml
-              - .github/workflows/make-release.yml
+              - .github/workflows/release.yml
               - .github/actions/setup-sdk-deps/**
               - .github/actions/setup-capture/**
               - .github/actions/build-sdk/**
@@ -94,6 +94,7 @@ jobs:
               - scripts/generate-docs.sh
               - .github/workflows/ci.yml
               - .github/workflows/docs.yml
+              - .github/workflows/release.yml
             cpp_tools:
               - src/**
               - include/**

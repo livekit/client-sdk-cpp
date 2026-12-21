@@ -1,18 +1,22 @@
 name: Docs
 
 on:
-  release:
-    # A stable release publishes docs. A prerelease still builds the docs and
-    # checks the deploy credentials, but does not publish. "released" also
-    # catches promotion of an existing prerelease to stable.
-    types: [published, released]
   workflow_call:
     inputs:
+      ref:
+        description: "Release commit to document (defaults to the triggering commit)"
+        type: string
+        required: false
       build_docs:
         description: "Build and verify the documentation"
         required: false
         type: boolean
         default: true
+      publish_docs:
+        description: "Deploy an existing documentation artifact to S3 and invalidate CloudFront"
+        required: false
+        type: boolean
+        default: false
       check_credentials:
         description: "Check the docs deploy AWS credentials"
         required: false
@@ -57,7 +61,7 @@ permissions:
 jobs:
   build:
     name: Generate and verify docs
-    if: github.event_name == 'release' || inputs.build_docs
+    if: inputs.build_docs
     runs-on: ubuntu-24.04
     outputs:
       project_number: ${{ steps.build_docs.outputs.project_number }}
@@ -66,6 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Required so git describe in generate-docs.sh can resolve a version.
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
 
       - name: Install Doxygen
@@ -77,7 +82,7 @@ jobs:
         id: build_docs
         shell: bash
         env:
-          INPUT_VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.version || '' }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
 
@@ -120,7 +125,7 @@ jobs:
 
       - name: Resolve artifact metadata
         id: artifact_meta
-        if: github.event_name == 'release' || inputs.upload_artifact
+        if: inputs.upload_artifact
         shell: bash
         env:
           INPUT_NAME: ${{ inputs.artifact_name || format('livekit-cpp-docs-{0}', github.run_id) }}
@@ -142,6 +147,7 @@ jobs:
           path: docs/doxygen/html/
           retention-days: ${{ steps.artifact_meta.outputs.retention }}
           if-no-files-found: error
+          overwrite: true
 
       - name: Re-download artifact
         if: steps.artifact_meta.outputs.name != ''
@@ -165,9 +171,8 @@ jobs:
 
   credentials:
     name: Check AWS credentials
-    # CI enables this only for trusted main pushes. Release events always
-    # check credentials before publishing. PR jobs never receive deploy keys.
-    if: github.event_name == 'release' || inputs.check_credentials
+    # CI enables this only for trusted main pushes.
+    if: inputs.check_credentials
     runs-on: ubuntu-24.04
     steps:
       - name: Verify docs deploy credentials
@@ -185,30 +190,31 @@ jobs:
 
   publish:
     name: Publish (S3 + CloudFront)
-    needs: [build, credentials]
-    if: github.event_name == 'release' && github.event.release.prerelease == false
+    if: inputs.publish_docs
     runs-on: ubuntu-24.04
     steps:
       - name: Download docs artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.artifact_name }}
+          name: ${{ inputs.artifact_name }}
           path: html
 
       - name: S3 Upload
         env:
+          TAG: ${{ inputs.version }}
           AWS_ACCESS_KEY_ID: ${{ secrets.DOCS_DEPLOY_AWS_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.DOCS_DEPLOY_AWS_API_SECRET }}
           AWS_DEFAULT_REGION: "us-east-1"
         run: |
           set -euo pipefail
 
-          if [[ ! -f html/index.html ]]; then
-            echo "Expected docs at html/index.html but file not found."
+          : "${TAG:?A release tag is required to publish documentation}"
+          if [[ ! -s html/index.html ]]; then
+            echo "Expected a nonempty html/index.html in the docs artifact."
             exit 1
           fi
 
-          VERSIONED_PREFIX="s3://livekit-docs/client-sdk-cpp/${{ needs.build.outputs.project_number }}"
+          VERSIONED_PREFIX="s3://livekit-docs/client-sdk-cpp/$TAG"
           LATEST_PREFIX="s3://livekit-docs/client-sdk-cpp"
 
           aws s3 cp html/ "$VERSIONED_PREFIX" --recursive
