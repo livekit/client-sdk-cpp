@@ -19,6 +19,7 @@
 #include <string>
 
 #include "e2ee.pb.h"
+#include "livekit/data_stream.h"
 #include "livekit/e2ee.h"
 #include "livekit/room_event_types.h"
 #include "livekit/visibility.h"
