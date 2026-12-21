@@ -85,6 +85,28 @@ bool flexFecServerConfigured() {
   return value != nullptr && std::string(value) == "1";
 }
 
+/// Stops and joins a video loop thread when it goes out of scope, so a failed
+/// assertion or exception cannot destroy a joinable std::thread (std::terminate).
+class VideoLoopGuard {
+public:
+  VideoLoopGuard(std::atomic<bool>& running, std::thread& thread) : running_(running), thread_(thread) {}
+  ~VideoLoopGuard() { stop(); }
+  VideoLoopGuard(const VideoLoopGuard&) = delete;
+  VideoLoopGuard& operator=(const VideoLoopGuard&) = delete;
+
+  /// Stops the video loop and waits for it to exit. Safe to call more than once.
+  void stop() {
+    running_.store(false, std::memory_order_relaxed);
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+private:
+  std::atomic<bool>& running_;
+  std::thread& thread_;
+};
+
 } // namespace
 
 TEST_F(RemoteTrackPublicationServerTest, PublicationControlsRoundTripAndDeduplicate) {
@@ -276,6 +298,7 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionDeliversRepairPackets) {
 
   std::atomic<bool> running{true};
   std::thread video_thread([&]() { runVideoLoop(source, running, fillWebcamWrapper); });
+  VideoLoopGuard video_loop(running, video_thread);
 
   auto publication = waitForSubscribedPublication(subscriber_room, publisher_identity, track_name, 10s);
   ASSERT_NE(publication, nullptr) << "Timed out waiting for remote video subscription";
@@ -312,8 +335,7 @@ TEST_F(RemoteTrackPublicationServerTest, FecProtectionDeliversRepairPackets) {
   std::this_thread::sleep_for(kProtectedWindow);
   const InboundVideoCounters resubscribed = readInboundVideoCounters(publication->track());
 
-  running.store(false, std::memory_order_relaxed);
-  video_thread.join();
+  video_loop.stop();
   if (track->publication() != nullptr) {
     lockLocalParticipant(publisher_room)->unpublishTrack(track->publication()->sid());
   }
@@ -372,6 +394,7 @@ TEST_F(RemoteTrackPublicationServerTest, FlexFecDisabledInRoomOptionsSendsNoRepa
 
   std::atomic<bool> running{true};
   std::thread video_thread([&]() { runVideoLoop(source, running, fillWebcamWrapper); });
+  VideoLoopGuard video_loop(running, video_thread);
 
   auto publication = waitForSubscribedPublication(subscriber_room, publisher_identity, track_name, 10s);
   ASSERT_NE(publication, nullptr) << "Timed out waiting for remote video subscription";
@@ -382,8 +405,7 @@ TEST_F(RemoteTrackPublicationServerTest, FlexFecDisabledInRoomOptionsSendsNoRepa
   std::this_thread::sleep_for(kProtectedWindow);
   const InboundVideoCounters counters = readInboundVideoCounters(publication->track());
 
-  running.store(false, std::memory_order_relaxed);
-  video_thread.join();
+  video_loop.stop();
   if (track->publication() != nullptr) {
     lockLocalParticipant(publisher_room)->unpublishTrack(track->publication()->sid());
   }
