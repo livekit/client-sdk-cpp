@@ -26,6 +26,7 @@ GitHub step summary when GITHUB_STEP_SUMMARY is set.
 Options:
   --build-dir PATH            Build directory (default: build-release)
   --scenario NAME             audio-track, video-track, data-track,
+                              data-packet-send, data-packet-receive,
                               room-reuse, room-client-leave,
                               room-server-delete, capture-clock,
                               capture-pattern, capture-gstreamer,
@@ -52,6 +53,8 @@ Environment:
   MEMORY_TESTER_ADVISORY_MAX_THREAD_GROWTH, MALLOC_ARENA_MAX.
   MEMORY_TESTER_REPORT overrides the GITHUB_STEP_SUMMARY report destination.
   All scenarios require LIVEKIT_URL and LIVEKIT_TOKEN_A.
+  data-packet-receive also requires LIVEKIT_TOKEN_B.
+  Packet scenarios are opt-in while the receive leak is under investigation.
 EOF
 }
 
@@ -102,7 +105,7 @@ if [[ ! -x "${tester}" ]]; then
 fi
 
 case "${scenario}" in
-  audio-track|video-track|data-track|room-reuse|room-client-leave|room-server-delete|capture-clock|capture-pattern|capture-gstreamer)
+  audio-track|video-track|data-track|data-packet-send|data-packet-receive|room-reuse|room-client-leave|room-server-delete|capture-clock|capture-pattern|capture-gstreamer)
     scenarios=("${scenario}")
     ;;
   all)

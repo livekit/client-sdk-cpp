@@ -202,6 +202,14 @@ or groups of scenarios:
   track, captures synthetic I420 frames, unpublishes, disconnects, and shuts down.
 - `data-track` repeatedly connects, publishes a data track, pushes synthetic
   payloads, unpublishes it, and disconnects.
+- `data-packet-send` keeps one participant connected and publishes 64 reliable
+  8 KiB user packets per cycle with `publishData`.
+- `data-packet-receive` adds a second participant using `LIVEKIT_TOKEN_B` in
+  the same process. Each batch must arrive within 10 seconds with matching
+  topic and payload. Compare against the send-only run to isolate receive-side
+  growth. Both packet scenarios are opt-in and excluded from `all` while
+  [the receive leak](https://github.com/livekit/client-sdk-cpp/issues/356)
+  is open.
 - `room-reuse` repeatedly connects and disconnects the same room object.
 - `room-client-leave` repeatedly connects, disconnects, and destroys a room.
 - `room-server-delete` repeatedly connects, publishes one synthetic video
@@ -251,10 +259,13 @@ scripts/memory-tester.sh --scenario video-track \
   --advisory-max-rss-growth-mib 8 --advisory-max-thread-growth 0
 ```
 
-Use `--scenario all` to run all nine scenarios, each in a fresh tester process:
+Run individual scenarios by name. The `all` group runs the nine CI scenarios,
+each in a fresh tester process.
 
 ```bash
 scripts/memory-tester.sh --scenario data-track
+scripts/memory-tester.sh --scenario data-packet-send
+scripts/memory-tester.sh --scenario data-packet-receive
 scripts/memory-tester.sh --scenario room-reuse
 scripts/memory-tester.sh --scenario room-client-leave
 scripts/memory-tester.sh --scenario room-server-delete

@@ -22,6 +22,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -41,6 +42,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -58,6 +60,8 @@ enum class Scenario {
   AudioTrack,
   VideoTrack,
   DataTrack,
+  DataPacketSend,
+  DataPacketReceive,
   RoomReuse,
   RoomClientLeave,
   RoomServerDelete,
@@ -162,6 +166,10 @@ std::string_view scenarioName(Scenario scenario) {
       return "video-track";
     case Scenario::DataTrack:
       return "data-track";
+    case Scenario::DataPacketSend:
+      return "data-packet-send";
+    case Scenario::DataPacketReceive:
+      return "data-packet-receive";
     case Scenario::RoomReuse:
       return "room-reuse";
     case Scenario::RoomClientLeave:
@@ -187,6 +195,12 @@ Scenario parseScenario(std::string_view value) {
   }
   if (value == "data-track") {
     return Scenario::DataTrack;
+  }
+  if (value == "data-packet-send") {
+    return Scenario::DataPacketSend;
+  }
+  if (value == "data-packet-receive") {
+    return Scenario::DataPacketReceive;
   }
   if (value == "room-reuse") {
     return Scenario::RoomReuse;
@@ -526,6 +540,60 @@ void runDataTrackCycle(const RoomCredentials& credentials) {
   delegate.requireDisconnect(livekit::DisconnectReason::ClientInitiated);
 }
 
+// Keep connections open across samples so room churn does not mask packet retention.
+// At the default settings, 80 measured batches carry 40 MiB of user data.
+class DataPacketSession final : public livekit::RoomDelegate {
+public:
+  DataPacketSession(const RoomCredentials& credentials, bool receive) {
+    if (receive) {
+      const char* token = std::getenv("LIVEKIT_TOKEN_B");
+      if (token == nullptr || *token == '\0') {
+        throw std::runtime_error("data-packet-receive requires LIVEKIT_TOKEN_B");
+      }
+      receiver_ = std::make_unique<livekit::Room>();
+      receiver_->setDelegate(this);
+      connectRoom(*receiver_, {credentials.url, token});
+    }
+    connectRoom(sender_, credentials);
+  }
+
+  void onUserPacketReceived(livekit::Room&, const livekit::UserDataPacketEvent& event) override {
+    if (event.topic == topic_ && event.data == payload_) {
+      ++received_;
+    }
+  }
+
+  void runBatch() {
+    const auto participant = sender_.localParticipant().lock();
+    if (!participant) {
+      throw std::runtime_error("data packet sender disconnected");
+    }
+    for (int i = 0; i < 64; ++i) {
+      participant->publishData(payload_, true, {}, topic_);
+      ++sent_;
+    }
+    if (!receiver_) {
+      return;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (received_ < sent_) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        throw std::runtime_error("received " + std::to_string(received_.load()) + " of " + std::to_string(sent_) +
+                                 " data packets");
+      }
+      std::this_thread::sleep_for(5ms);
+    }
+  }
+
+private:
+  const std::string topic_{"memory-data-packet"};
+  const std::vector<std::uint8_t> payload_ = std::vector<std::uint8_t>(8192, 0x5a);
+  std::atomic<std::uint64_t> received_{0};
+  std::uint64_t sent_{0};
+  livekit::Room sender_;
+  std::unique_ptr<livekit::Room> receiver_;
+};
+
 // Exercises repeated connect/disconnect cycles on one Room instance to detect
 // connection state, participant, listener, or FFI resources retained by reuse.
 void runRoomReuseCycle(livekit::Room& room, const RoomCredentials& credentials) {
@@ -696,7 +764,8 @@ void runCaptureGstreamerCycle(const RoomCredentials& credentials) {
 }
 #endif
 
-void runCycle(Scenario scenario, const RoomCredentials& credentials, livekit::Room* reusable_room) {
+void runCycle(Scenario scenario, const RoomCredentials& credentials, livekit::Room* reusable_room,
+              DataPacketSession* packets) {
   switch (scenario) {
     case Scenario::AudioTrack:
       runAudioTrackCycle(credentials);
@@ -706,6 +775,13 @@ void runCycle(Scenario scenario, const RoomCredentials& credentials, livekit::Ro
       return;
     case Scenario::DataTrack:
       runDataTrackCycle(credentials);
+      return;
+    case Scenario::DataPacketSend:
+    case Scenario::DataPacketReceive:
+      if (!packets) {
+        throw std::runtime_error("missing data packet session");
+      }
+      packets->runBatch();
       return;
     case Scenario::RoomReuse:
       if (reusable_room == nullptr) {
@@ -758,13 +834,17 @@ int main(int argc, char* argv[]) {
       reusable_room = std::make_unique<livekit::Room>();
     }
 
+    std::unique_ptr<DataPacketSession> packets;
+    if (options.scenario == Scenario::DataPacketSend || options.scenario == Scenario::DataPacketReceive) {
+      packets = std::make_unique<DataPacketSession>(credentials, options.scenario == Scenario::DataPacketReceive);
+    }
     const ProcessSnapshot initial = sampleProcessSnapshot();
     ProcessSnapshot warmup;
     ProcessSnapshot final;
     std::uint64_t sustained_thread_growth_iteration = 0;
     ProcessSnapshot sustained_thread_growth;
     for (std::uint64_t iteration = 1; iteration <= options.iterations; ++iteration) {
-      runCycle(options.scenario, credentials, reusable_room.get());
+      runCycle(options.scenario, credentials, reusable_room.get(), packets.get());
       std::this_thread::sleep_for(100ms);
       if (iteration == options.warmup) {
         warmup = sampleQuiescentProcess();
