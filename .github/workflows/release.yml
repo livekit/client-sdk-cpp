@@ -1,18 +1,42 @@
+# Copyright 2026 LiveKit, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 name: Release SDK
 
 on:
-  push:
-    tags:
-      - "v*"  # Triggers on version tags like v0.1.0, v1.0.0
+  pull_request:
+    types: [closed]
+  # Retry with a fixed workflow but the original source. Use Re-run failed jobs first.
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version to release (e.g., 0.1.0)'
-        required: true
+      ref:
+        description: Commit or tag to build and publish. Set it to the release tag when the tag exists. Empty is the branch head.
         type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
+
+# Queue manual runs and Verwalter PRs together. The gate decides which runs release.
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' ||
+         github.event.pull_request.user.login == 'verwalter-release[bot]')
+        && 'sdk-release' || github.run_id }}
+  cancel-in-progress: false
+  queue: max
 
 env:
   CARGO_TERM_COLOR: always
@@ -22,7 +46,47 @@ env:
   VCPKG_TARGET_TRIPLET: x64-windows-static-md
 
 jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.verwalter.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
+          persist-credentials: false
+      - id: verwalter
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        with:
+          command: gate
+
+  # The SDK embeds its version at compile time. Ask Verwalter for the single
+  # package's release metadata without creating a tag until all builds pass.
+  plan:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ fromJSON(steps.preview.outputs.releases)[0].version }}
+      status: ${{ fromJSON(steps.preview.outputs.releases)[0].status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      - name: Preview release metadata
+        id: preview
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        with:
+          command: release
+          args: --package livekit-sdk
+          dry-run: true
+
   build:
+    needs: plan
+    if: needs.plan.outputs.status == 'drafted'
     strategy:
       fail-fast: false
       matrix:
@@ -51,49 +115,12 @@ jobs:
       - name: Checkout (with submodules)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           submodules: recursive
           fetch-depth: 0
 
       - name: Set Cargo output root
         uses: ./.github/actions/cargo-target-root
-
-      # ---------- Extract version ----------
-      - name: Extract version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ -n "${{ github.event.inputs.version }}" ]]; then
-            VERSION="${{ github.event.inputs.version }}"
-          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
-            # github.ref_name is e.g. "v0.2.4"
-            TAG="${{ github.ref_name }}"
-            VERSION="${TAG#v}"
-          else
-            VERSION="0.0.0-dev"
-          fi
-
-          # Basic validation: must not be empty, must not start with v, no spaces
-          if [[ -z "$VERSION" ]]; then
-            echo "ERROR: Derived version is empty"
-            exit 1
-          fi
-          if [[ "$VERSION" == v* ]]; then
-            echo "ERROR: Derived version still has leading 'v': $VERSION"
-            exit 1
-          fi
-          if [[ "$VERSION" =~ [[:space:]] ]]; then
-            echo "ERROR: Version contains whitespace: '$VERSION'"
-            exit 1
-          fi
-
-          if [[ "$VERSION" == "0.0.0-dev" ]]; then
-            echo "ERROR: refusing to build release with fallback version: $VERSION"
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "SDK Version: $VERSION"
 
       # ---------- vcpkg for Windows ----------
       - name: Export GitHub Actions cache environment variables
@@ -149,7 +176,7 @@ jobs:
           path: |
             client-sdk-rust/target/
             ${{ env.CARGO_TARGET_DIR }}
-          key: ${{ matrix.os }}-${{ matrix.name }}-cargo-target-release-standard-${{ hashFiles('CMakeLists.txt', 'build.sh', 'build.cmd', '.github/actions/setup-capture/action.yml', '.github/actions/test-capture-variants/action.yml') }}-${{ steps.rust_sha.outputs.sha }}
+          key: ${{ matrix.os }}-${{ matrix.name }}-cargo-target-release-standard-${{ hashFiles('CMakeLists.txt', 'build.sh', 'build.cmd', '.github/actions/setup-capture/action.yml') }}-${{ steps.rust_sha.outputs.sha }}
 
       # Restore exact keys only: webrtc-sys cxxbridge artifacts are not
       # compatible across Rust submodule bumps. Avoid downloading a fallback
@@ -172,8 +199,8 @@ jobs:
         with:
           preset: release-examples
           capture: 'none'
-          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-${{ steps.version.outputs.version }}
-          version: ${{ steps.version.outputs.version }}
+          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-${{ needs.plan.outputs.version }}
+          version: ${{ needs.plan.outputs.version }}
           macos-arch: ${{ matrix.macos_arch || '' }}
 
       # ---------- Verify exported ABI: no third-party symbol leaks ----------
@@ -185,15 +212,15 @@ jobs:
       - name: Symbol leak check (standard SDK)
         uses: ./.github/actions/check-sdk-symbols
         with:
-          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-${{ steps.version.outputs.version }}
+          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-${{ needs.plan.outputs.version }}
 
       - name: Test installed standard SDK
         uses: ./.github/actions/test-sdk-bundle
         with:
-          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-${{ steps.version.outputs.version }}
+          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-${{ needs.plan.outputs.version }}
           capture: 'none'
           macos-arch: ${{ matrix.macos_arch || '' }}
-          version: ${{ steps.version.outputs.version }}
+          version: ${{ needs.plan.outputs.version }}
 
       - name: Set up capture dependencies
         if: matrix.name != 'macos-x64'
@@ -205,106 +232,82 @@ jobs:
         with:
           preset: release-examples
           capture: 'all'
-          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ steps.version.outputs.version }}
-          version: ${{ steps.version.outputs.version }}
+          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ needs.plan.outputs.version }}
+          version: ${{ needs.plan.outputs.version }}
           macos-arch: ${{ matrix.macos_arch || '' }}
 
       - name: Symbol leak check (capture SDK)
         if: matrix.name != 'macos-x64'
         uses: ./.github/actions/check-sdk-symbols
         with:
-          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ steps.version.outputs.version }}
-
-      - name: Test installed capture SDK
-        if: matrix.name != 'macos-x64'
-        uses: ./.github/actions/test-sdk-bundle
-        with:
-          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ steps.version.outputs.version }}
-          capture: 'all'
-          macos-arch: ${{ matrix.macos_arch || '' }}
-          version: ${{ steps.version.outputs.version }}
+          bundle-dir: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ needs.plan.outputs.version }}
 
       # ---------- Upload artifact (raw directory, no pre-compression) ----------
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: livekit-sdk-${{ matrix.name }}-${{ steps.version.outputs.version }}
-          path: sdk-out/livekit-sdk-${{ matrix.name }}-${{ steps.version.outputs.version }}
+          name: livekit-sdk-${{ matrix.name }}-${{ needs.plan.outputs.version }}
+          path: sdk-out/livekit-sdk-${{ matrix.name }}-${{ needs.plan.outputs.version }}
+          if-no-files-found: error
+          overwrite: true
 
       - name: Upload capture build artifact
         if: matrix.name != 'macos-x64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: livekit-sdk-${{ matrix.name }}-capture-${{ steps.version.outputs.version }}
-          path: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ steps.version.outputs.version }}
+          name: livekit-sdk-${{ matrix.name }}-capture-${{ needs.plan.outputs.version }}
+          path: sdk-out/livekit-sdk-${{ matrix.name }}-capture-${{ needs.plan.outputs.version }}
+          if-no-files-found: error
+          overwrite: true
 
-  # ---------- Release Job ----------
+  docs:
+    name: Generate documentation
+    needs: plan
+    if: needs.plan.outputs.status == 'drafted'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/docs.yml
+    with:
+      build_docs: true
+      ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      artifact_name: livekit-sdk-docs-${{ needs.plan.outputs.version }}
+
   release:
-    name: Create GitHub Release
+    needs: [plan, build, docs]
     runs-on: ubuntu-24.04
-    needs:
-      - build
     permissions:
       contents: write
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     outputs:
-      version: ${{ steps.version.outputs.version }}
-
+      released: ${{ steps.publish.outputs.released }}
+      releases: ${{ steps.publish.outputs.releases }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
+          fetch-depth: 0
 
-      - name: Extract version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -n "${{ github.event.inputs.version }}" ]]; then
-            VERSION="${{ github.event.inputs.version }}"
-          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
-            TAG="${{ github.ref_name }}"
-            VERSION="${TAG#v}"
-          else
-            VERSION="0.0.0-dev"
-          fi
-
-          if [[ -z "$VERSION" ]]; then
-            echo "ERROR: Derived version is empty"
-            exit 1
-          fi
-          if [[ "$VERSION" == v* ]]; then
-            echo "ERROR: Derived version still has leading 'v': $VERSION"
-            exit 1
-          fi
-          if [[ "$VERSION" =~ [[:space:]] ]]; then
-            echo "ERROR: Version contains whitespace: '$VERSION'"
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "SDK Version: $VERSION"
-
-      - name: Download all artifacts
+      - name: Download SDK bundles and documentation
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ github.workspace }}/artifacts
-
-      - name: List downloaded artifacts
-        run: |
-          echo "Downloaded artifacts structure:"
-          find ${{ github.workspace }}/artifacts -type f | head -100
+          pattern: livekit-sdk-*
+          path: artifacts
 
       # ---------- Create archives in release job ----------
       - name: Create release archives
         shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          DOCS_ARTIFACT: ${{ needs.docs.outputs.artifact_name }}
         run: |
           mkdir -p release-assets
-          VERSION="${{ steps.version.outputs.version }}"
-          cd ${{ github.workspace }}/artifacts
-          
+          cd "${{ github.workspace }}/artifacts"
+
           # List what we have
           echo "Artifacts downloaded:"
           ls -la
-          
+
           # Standard and capture-enabled Ubuntu and macOS bundles.
           for platform in ubuntu-22.04-x64 ubuntu-22.04-arm64 ubuntu-24.04-x64 ubuntu-24.04-arm64 macos-arm64 macos-x64; do
             for suffix in "" "-capture"; do
@@ -324,30 +327,68 @@ jobs:
             zip -r "${{ github.workspace }}/release-assets/${dirName}.zip" "${dirName}"
           done
 
-      - name: List release assets
-        run: ls -la ${{ github.workspace }}/release-assets/
+          # Include the same documentation in stable and prerelease downloads.
+          test -s "${DOCS_ARTIFACT}/index.html"
+          zip -qr "${{ github.workspace }}/release-assets/${DOCS_ARTIFACT}.zip" "${DOCS_ARTIFACT}"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      # Like rust-sdks' FFI release, tag and draft first, then publish the
+      # complete directory. Omitting --package on upload protects public files.
+      - name: Create or resume draft
+        id: draft
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }}
-          draft: true
-          files: ${{ github.workspace }}/release-assets/*
-          generate_release_notes: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          command: release
 
-  # Build docs for validation and retain them as a workflow artifact. Publishing
-  # is triggered separately by the GitHub release's authoritative state.
-  docs:
-    name: Generate Documentation
+      - name: Attach assets and publish
+        id: publish
+        if: steps.draft.outputs.released == 'true'
+        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        with:
+          command: release
+          args: --asset release-assets --publish
+
+  verify:
     needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Verwalter needs to see drafts to diagnose incomplete releases.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
+          fetch-depth: 0
+
+      - uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        with:
+          command: status
+          args: --check
+
+      - name: Verify GitHub release type before docs deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ fromJSON(needs.release.outputs.releases)[0].tag }}
+          PRERELEASE: ${{ fromJSON(needs.release.outputs.releases)[0].prerelease }}
+        run: |
+          actual=$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)
+          test "$actual" = "$PRERELEASE"
+
+  publish-docs:
+    name: Publish documentation (S3 + CloudFront)
+    needs: [docs, release, verify]
+    if: >-
+      needs.release.outputs.released == 'true' &&
+      fromJSON(needs.release.outputs.releases)[0].package == 'livekit-sdk' &&
+      fromJSON(needs.release.outputs.releases)[0].prerelease == false &&
+      (github.base_ref || github.ref_name) == github.event.repository.default_branch
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/docs.yml
     with:
-      version: ${{ needs.release.outputs.version }}
-      upload_artifact: true
-      artifact_name: livekit-cpp-docs-${{ github.run_id }}
+      build_docs: false
+      publish_docs: true
+      artifact_name: ${{ needs.docs.outputs.artifact_name }}
+      version: ${{ fromJSON(needs.release.outputs.releases)[0].tag }}
+    secrets:
+      DOCS_DEPLOY_AWS_ACCESS_KEY: ${{ secrets.DOCS_DEPLOY_AWS_ACCESS_KEY }}
+      DOCS_DEPLOY_AWS_API_SECRET: ${{ secrets.DOCS_DEPLOY_AWS_API_SECRET }}

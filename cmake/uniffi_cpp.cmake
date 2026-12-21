@@ -14,11 +14,8 @@
 
 set(LIVEKIT_UNIFFI_CPP_GENERATED_DIR "${LIVEKIT_BINARY_DIR}/generated/uniffi")
 set(LIVEKIT_UNIFFI_CPP_SOURCE
-    "${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}/livekit_ffi.cpp")
-set(LIVEKIT_UNIFFI_CPP_HEADER
-    "${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}/livekit_ffi.hpp")
-set(LIVEKIT_UNIFFI_CPP_SCAFFOLDING_HEADER
-    "${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}/livekit_ffi_scaffolding.hpp")
+    "${LIVEKIT_BINARY_DIR}/generated/uniffi_bindings.cpp")
+set(LIVEKIT_UNIFFI_CPP_GLOB_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/uniffi_cpp_glob.cmake")
 
 # Release Linux builds strip the UniFFI metadata symbols, so generate from a
 # separate unstripped Debug library there. PE and Mach-O retain the metadata,
@@ -64,11 +61,14 @@ endif()
 # livekit-ffi library exists before it is inspected on Windows and macOS.
 add_dependencies(build_livekit_ffi_metadata build_rust_ffi)
 
+# build_rust_ffi runs before build_livekit_ffi_metadata, which supplies the
+# library for generate_livekit_ffi_uniffi_cpp. Both C++ targets wait for
+# generation. livekit_uniffi_cpp compiles the combined source, and livekit
+# links its objects and includes the generated headers.
 add_custom_command(
-  OUTPUT
-    "${LIVEKIT_UNIFFI_CPP_SOURCE}"
-    "${LIVEKIT_UNIFFI_CPP_HEADER}"
-    "${LIVEKIT_UNIFFI_CPP_SCAFFOLDING_HEADER}"
+  OUTPUT "${LIVEKIT_UNIFFI_CPP_SOURCE}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -rf
+          "${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}" "${LIVEKIT_UNIFFI_CPP_SOURCE}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory
           "${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}"
   COMMAND "${CMAKE_COMMAND}" -E env
@@ -81,31 +81,27 @@ add_custom_command(
           --
           --library "${LIVEKIT_UNIFFI_METADATA_LIBRARY}"
           --out-dir "${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DBUILD_DIR=${LIVEKIT_BINARY_DIR}"
+          "-DBINDINGS_DIR=${LIVEKIT_UNIFFI_CPP_GENERATED_DIR}"
+          "-DOUTPUT_SOURCE=${LIVEKIT_UNIFFI_CPP_SOURCE}"
+          -P "${LIVEKIT_UNIFFI_CPP_GLOB_SCRIPT}"
   WORKING_DIRECTORY "${RUST_ROOT}"
   DEPENDS
     build_livekit_ffi_metadata
+    "${LIVEKIT_UNIFFI_METADATA_LIBRARY}"
     ${RUST_SOURCES}
     ${LIVEKIT_UNIFFI_BINDGEN_SOURCES}
+    "${LIVEKIT_UNIFFI_CPP_GLOB_SCRIPT}"
+  DEPFILE "${LIVEKIT_UNIFFI_CPP_SOURCE}.d"
   COMMENT "Generating UniFFI C++ bindings"
   VERBATIM
 )
 add_custom_target(generate_livekit_ffi_uniffi_cpp
-  DEPENDS
-    "${LIVEKIT_UNIFFI_CPP_SOURCE}"
-    "${LIVEKIT_UNIFFI_CPP_HEADER}"
-    "${LIVEKIT_UNIFFI_CPP_SCAFFOLDING_HEADER}"
+  DEPENDS "${LIVEKIT_UNIFFI_CPP_SOURCE}"
 )
 
-set_source_files_properties(
-  "${LIVEKIT_UNIFFI_CPP_SOURCE}"
-  "${LIVEKIT_UNIFFI_CPP_HEADER}"
-  "${LIVEKIT_UNIFFI_CPP_SCAFFOLDING_HEADER}"
-  PROPERTIES GENERATED TRUE
-)
-
-add_library(livekit_uniffi_cpp OBJECT
-  "${LIVEKIT_UNIFFI_CPP_SOURCE}"
-)
+add_library(livekit_uniffi_cpp OBJECT "${LIVEKIT_UNIFFI_CPP_SOURCE}")
 set_target_properties(livekit_uniffi_cpp PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   C_VISIBILITY_PRESET hidden
