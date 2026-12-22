@@ -223,9 +223,9 @@ or groups of scenarios:
 - `data-packet-receive` adds a second participant using `LIVEKIT_TOKEN_B` in
   the same process. Each batch must arrive within 10 seconds with matching
   topic and payload. Compare against the send-only run to isolate receive-side
-  growth. Both packet scenarios are opt-in and excluded from `all` while
-  [the receive leak](https://github.com/livekit/client-sdk-cpp/issues/356)
-  is open.
+  growth. Both packet scenarios are opt-in and excluded from `all`.
+  Run them explicitly to check for regressions like
+  [the receive leak](https://github.com/livekit/client-sdk-cpp/issues/356).
 - `room-reuse` repeatedly connects and disconnects the same room object.
 - `room-client-leave` repeatedly connects, disconnects, and destroys a room.
 - `room-server-delete` repeatedly connects, publishes one synthetic video

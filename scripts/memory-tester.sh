@@ -54,7 +54,7 @@ Environment:
   MEMORY_TESTER_REPORT overrides the GITHUB_STEP_SUMMARY report destination.
   All scenarios require LIVEKIT_URL and LIVEKIT_TOKEN_A.
   data-packet-receive also requires LIVEKIT_TOKEN_B.
-  Packet scenarios are opt-in while the receive leak is under investigation.
+  Packet scenarios are opt-in and are not included in the all group.
 EOF
 }
 
