@@ -57,7 +57,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           persist-credentials: false
       - id: verwalter
-        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: gate
 
@@ -78,7 +78,7 @@ jobs:
 
       - name: Preview release metadata
         id: preview
-        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: release
           args: --package livekit-sdk
@@ -335,14 +335,14 @@ jobs:
       # complete directory. Omitting --package on upload protects public files.
       - name: Create or resume draft
         id: draft
-        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: release
 
       - name: Attach assets and publish
         id: publish
         if: steps.draft.outputs.released == 'true'
-        uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+        uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: release
           args: --asset release-assets --publish
@@ -358,7 +358,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           fetch-depth: 0
 
-      - uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+      - uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: status
           args: --check
