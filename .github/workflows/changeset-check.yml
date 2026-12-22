@@ -32,6 +32,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: livekit/verwalter@b0f50987471b7dc5422bf6167f10d5e9d5d06d15 # v0.34.2
+      - uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: check
