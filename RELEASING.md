@@ -41,7 +41,8 @@ gh workflow run pre-release.yml --ref main
 ```
 
 This opens or updates `release/main-rc`. Merge that PR to publish a GitHub
-prerelease tagged `v<version>-rc.<n>`. The changesets stay pending for the
+prerelease tagged `v<version>-rc.<n>`. Verwalter uses the pending changesets
+for the GitHub release notes and leaves `CHANGELOG.md` unchanged until the
 stable release. Wait for the RC tag before requesting the next candidate.
 
 ## Recover a failed release
