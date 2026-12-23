@@ -36,17 +36,23 @@ public:
 
   /// @brief Changes the FlexFEC protection this published video track sends.
   ///
-  /// Published video tracks without simulcast send adaptive protection by
-  /// default, see @ref TrackPublishOptions::fec. The setting changes without
-  /// renegotiation and is kept when the track is republished after a full
-  /// reconnect. It has no effect on simulcast tracks, or when
+  /// With @ref RoomOptions::flex_fec enabled, the default, a published video
+  /// track without simulcast sends adaptive repairs unless this or
+  /// @ref TrackPublishOptions::fec changes it. Use @ref FecProtectionMode::Fixed
+  /// or @ref FecProtectionMode::Minimum with a level (@ref FecProtectionLevel::Low,
+  /// @ref FecProtectionLevel::Medium or @ref FecProtectionLevel::High, about
+  /// 15/25/35% overhead), @ref FecProtectionMode::Adaptive to follow packet
+  /// loss, or @ref FecProtectionMode::Disabled to stop. The setting changes
+  /// without renegotiation and is kept when the track is republished after a
+  /// full reconnect. It takes effect only when upstream FlexFEC is enabled on
+  /// the server, and it has no effect on simulcast tracks or when
   /// @ref RoomOptions::flex_fec is false.
   ///
   /// @param protection FEC protection to send.
   /// @return True if the protection was applied; false if the publication is
   /// not a video track.
   /// @throws std::runtime_error if the publication has an invalid FFI handle,
-  /// the FFI request fails, or the sender rejects the new protection.
+  /// the FFI response is missing, or the FFI request reports an error.
   bool setFecProtection(const FecProtection& protection);
 
 private:
