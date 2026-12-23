@@ -143,6 +143,16 @@ struct RoomOptions {
   /// If unset, the Rust SDK default is used.
   std::optional<std::chrono::milliseconds> connect_timeout;
 
+  /// Negotiate FlexFEC for video (default: true).
+  ///
+  /// When enabled, published video tracks without simulcast send
+  /// @ref TrackPublishOptions::fec (adaptive by default) and subscribed video
+  /// tracks request adaptive repairs until changed per track with
+  /// @ref RemoteTrackPublication::setFecProtection. When disabled, FlexFEC is
+  /// not negotiated in either direction and per-track FEC settings have no
+  /// effect.
+  bool flex_fec = true;
+
   /// @cond
   /// Additional LiveKit SDKs layered on top of this one, reported to the server
   /// as part of the client info.

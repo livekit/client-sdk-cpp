@@ -18,6 +18,7 @@
 
 #include <cstdint>
 
+#include "livekit/fec_protection.h"
 #include "livekit/track.h"
 #include "livekit/track_publication.h"
 #include "livekit/visibility.h"
@@ -94,6 +95,26 @@ public:
   /// @throws std::runtime_error if the publication has an invalid FFI handle or
   /// the FFI request fails.
   bool setVideoDimensions(const std::uint32_t width, const std::uint32_t height);
+
+  /// @brief Requests FlexFEC repair packets from the server for this video track.
+  ///
+  /// With @ref RoomOptions::flex_fec enabled, the default, every subscribed
+  /// video track requests adaptive repairs until this changes it; when
+  /// disabled, the request is ignored. Use @ref FecProtectionMode::Fixed or
+  /// @ref FecProtectionMode::Minimum with a level (@ref FecProtectionLevel::Low,
+  /// @ref FecProtectionLevel::Medium or @ref FecProtectionLevel::High, about
+  /// 15/25/35% overhead), @ref FecProtectionMode::Adaptive to follow packet
+  /// loss, or @ref FecProtectionMode::Disabled to stop. The setting changes
+  /// without renegotiation and is kept across resubscriptions and full
+  /// reconnects, so it may be called before the track is subscribed. It only
+  /// takes effect when downstream FlexFEC is enabled on the server.
+  ///
+  /// @param protection Requested FEC protection.
+  /// @return True if the server accepted the protection; false if the
+  /// publication is not a video track.
+  /// @throws std::runtime_error if the publication has an invalid FFI handle or
+  /// the FFI request fails.
+  bool setFecProtection(const FecProtection& protection);
 
 private:
   enum class VideoPreference {
