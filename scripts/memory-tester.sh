@@ -53,8 +53,7 @@ Environment:
   MEMORY_TESTER_ADVISORY_MAX_THREAD_GROWTH, MALLOC_ARENA_MAX.
   MEMORY_TESTER_REPORT overrides the GITHUB_STEP_SUMMARY report destination.
   All scenarios require LIVEKIT_URL and LIVEKIT_TOKEN_A.
-  data-packet-receive also requires LIVEKIT_TOKEN_B.
-  Packet scenarios are opt-in and are not included in the all group.
+  data-track and data-packet-receive also require LIVEKIT_TOKEN_B.
 EOF
 }
 
@@ -113,6 +112,8 @@ case "${scenario}" in
       audio-track
       video-track
       data-track
+      data-packet-send
+      data-packet-receive
       room-reuse
       room-client-leave
       room-server-delete

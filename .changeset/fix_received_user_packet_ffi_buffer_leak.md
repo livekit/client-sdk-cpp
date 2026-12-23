@@ -2,4 +2,4 @@
 livekit-sdk: patch
 ---
 
-Fix a C++ SDK memory leak when receiving user data packets.
+Fix memory leak when receiving user data packets. Added memory regression test scenarios for data packets.

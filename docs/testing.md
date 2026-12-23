@@ -223,9 +223,7 @@ or groups of scenarios:
 - `data-packet-receive` adds a second participant using `LIVEKIT_TOKEN_B` in
   the same process. Each batch must arrive within 10 seconds with matching
   topic and payload. Compare against the send-only run to isolate receive-side
-  growth. Both packet scenarios are opt-in and excluded from `all`.
-  Run them explicitly to check for regressions like
-  [the receive leak](https://github.com/livekit/client-sdk-cpp/issues/356).
+  growth.
 - `room-reuse` repeatedly connects and disconnects the same room object.
 - `room-client-leave` repeatedly connects, disconnects, and destroys a room.
 - `room-server-delete` repeatedly connects, publishes one synthetic video
@@ -275,8 +273,8 @@ scripts/memory-tester.sh --scenario video-track \
   --advisory-max-rss-growth-mib 8 --advisory-max-thread-growth 0
 ```
 
-Run individual scenarios by name. The `all` group runs the nine CI scenarios,
-each in a fresh tester process.
+Run individual scenarios by name, or `all` for the entire suite.
+Each scenario runs in a fresh tester process.
 
 ```bash
 scripts/memory-tester.sh --scenario data-track
