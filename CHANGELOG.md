@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.0
+
+### Minor Changes
+
+- Add FlexFEC support. Forward error correction sends redundant repair packets alongside video so receivers can recover lost packets without waiting for a retransmission, which reduces freezes and artifacts on lossy networks at the cost of some extra bandwidth. It is enabled by default through `RoomOptions::flex_fec`, so existing apps now send and request adaptive FEC; set `flex_fec = false` to turn it off. `TrackPublishOptions` gained a trailing `fec` member, so applications that embed it must be rebuilt against this release. - [#338](https://github.com/livekit/client-sdk-cpp/pull/338) ([@cloudwebrtc](https://github.com/cloudwebrtc))
+
+### Patch Changes
+
+- Fix memory leak when receiving user data packets. Added memory regression test scenarios for data packets. - [#354](https://github.com/livekit/client-sdk-cpp/pull/354) ([@liampan-io](https://github.com/liampan-io))
+
 ## 1.15.0
 
 ### Minor Changes
