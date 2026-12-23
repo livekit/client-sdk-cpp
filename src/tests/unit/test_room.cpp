@@ -43,6 +43,8 @@ struct RoomTestAccess {
     room.listener_id_ = listener_id;
   }
 
+  static void dispatch(Room& room, const proto::FfiEvent& event) { room.onEvent(event); }
+
   static bool hasRoomHandle(const Room& room) {
     const std::scoped_lock<std::mutex> guard(room.lock_);
     return static_cast<bool>(room.room_handle_);
@@ -86,6 +88,56 @@ public:
 };
 
 } // namespace
+
+// Use a real FFI-owned resource as a handle-table sentinel. No server is needed
+// to verify that Room relinquishes ownership of a received packet's handle.
+TEST_F(RoomTest, ReceivedUserPacketReleasesOwnedHandle) {
+  class Delegate final : public RoomDelegate {
+  public:
+    void onUserPacketReceived(Room&, const UserDataPacketEvent& event) override {
+      EXPECT_EQ(event.data, (std::vector<std::uint8_t>{1, 2, 3}));
+      ++received;
+    }
+    int received = 0;
+  } delegate;
+
+  for (const bool with_delegate : {false, true}) {
+    SCOPED_TRACE(with_delegate);
+    Room room;
+    std::atomic<int> callbacks{0};
+    RoomTestAccess::installConnectedListener(room, callbacks);
+    if (with_delegate) {
+      room.setDelegate(&delegate);
+    }
+
+    proto::FfiRequest request;
+    auto* source = request.mutable_new_video_source();
+    source->set_type(proto::VIDEO_SOURCE_NATIVE);
+    source->mutable_resolution()->set_width(16);
+    source->mutable_resolution()->set_height(16);
+    const auto response = FfiClient::instance().sendRequest(request);
+    const auto handle = response.new_video_source().source().handle().id();
+    ASSERT_NE(handle, 0u);
+
+    const std::vector<std::uint8_t> payload{1, 2, 3};
+    proto::FfiEvent event;
+    auto* re = event.mutable_room_event();
+    re->set_room_handle(0);
+    auto* packet = re->mutable_data_packet_received();
+    packet->set_participant_identity("sender");
+    packet->set_kind(proto::KIND_LOSSY);
+    auto* user = packet->mutable_user();
+    user->set_topic("test");
+    user->mutable_data()->mutable_handle()->set_id(handle);
+    user->mutable_data()->mutable_data()->set_data_ptr(reinterpret_cast<std::uintptr_t>(payload.data()));
+    user->mutable_data()->mutable_data()->set_data_len(payload.size());
+
+    RoomTestAccess::dispatch(room, event);
+    // Also cleans up on failure, so the regression test itself does not leak.
+    EXPECT_FALSE(dropFfiHandle(handle));
+  }
+  EXPECT_EQ(delegate.received, 1);
+}
 
 TEST_F(RoomTest, ConnectWithoutInitialize) {
   // Test fixture initializes by default, do this to emulate lack of initialization
