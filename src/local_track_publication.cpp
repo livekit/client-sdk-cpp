@@ -16,6 +16,13 @@
 
 #include "livekit/local_track_publication.h"
 
+#include <cstdint>
+#include <stdexcept>
+
+#include "ffi.pb.h"
+#include "ffi_client.h"
+#include "lk_log.h"
+#include "room_proto_converter.h"
 #include "track.pb.h"
 #include "track_proto_converter.h"
 
@@ -27,6 +34,32 @@ LocalTrackPublication::LocalTrackPublication(const proto::OwnedTrackPublication&
                        owned.info().width(), owned.info().height(), owned.info().mime_type(), owned.info().muted(),
                        static_cast<EncryptionType>(owned.info().encryption_type()),
                        convertAudioFeatures(owned.info().audio_features())) {}
+
+bool LocalTrackPublication::setFecProtection(const FecProtection& protection) {
+  if (kind() != TrackKind::KIND_VIDEO) {
+    LK_LOG_WARN("LocalTrackPublication::setFecProtection ignored for non-video publication {}", sid());
+    return false;
+  }
+  if (ffiHandleId() == 0) {
+    throw std::runtime_error("LocalTrackPublication::setFecProtection: invalid FFI handle");
+  }
+
+  proto::FfiRequest req;
+  auto* msg = req.mutable_set_local_track_publication_fec_protection();
+  msg->set_track_publication_handle(static_cast<std::uint64_t>(ffiHandleId()));
+  msg->mutable_protection()->CopyFrom(toProto(protection));
+
+  const proto::FfiResponse resp = FfiClient::instance().sendRequest(req);
+  if (!resp.has_set_local_track_publication_fec_protection()) {
+    throw std::runtime_error(
+        "LocalTrackPublication::setFecProtection: FFI response missing FEC protection update result");
+  }
+  const auto& result = resp.set_local_track_publication_fec_protection();
+  if (result.has_error()) {
+    throw std::runtime_error("LocalTrackPublication::setFecProtection: " + result.error());
+  }
+  return true;
+}
 
 void LocalTrackPublication::updateInfo(const proto::TrackPublicationInfo& info) {
   sid_ = info.sid();

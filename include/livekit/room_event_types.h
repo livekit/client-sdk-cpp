@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "livekit/fec_protection.h"
 #include "livekit/video_codec.h"
 
 namespace livekit {
@@ -382,6 +383,14 @@ struct TrackPublishOptions {
   /// Optional video encoder backend. Pre-encoded sources must select
   /// @ref VideoEncoderBackend::PreEncoded.
   std::optional<VideoEncoderBackend> video_encoder;
+
+  /// Optional proactive FlexFEC protection sent with a published video track.
+  /// If not set, protection is adaptive. Change it after publishing with
+  /// @ref LocalTrackPublication::setFecProtection.
+  ///
+  /// @note Publisher FEC only applies when @ref TrackPublishOptions::simulcast is set to false;
+  /// simulcast tracks do not send FlexFEC. It is ignored when @ref RoomOptions::flex_fec is false.
+  std::optional<FecProtection> fec;
 };
 
 // ---------------------------------------------------------

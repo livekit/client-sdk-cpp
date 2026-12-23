@@ -1,3 +1,6 @@
+[versioning]
+prerelease_changelog = false
+
 [packages.livekit-sdk]
 path = "."
 versioning.files = [{ path = "VERSION", regex = '^(?<version>\S+)\r?\n?$' }]

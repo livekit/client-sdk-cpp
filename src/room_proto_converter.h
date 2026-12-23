@@ -19,6 +19,7 @@
 #include <string>
 
 #include "e2ee.pb.h"
+#include "livekit/data_stream.h"
 #include "livekit/e2ee.h"
 #include "livekit/room_event_types.h"
 #include "livekit/visibility.h"
@@ -75,6 +76,9 @@ LIVEKIT_INTERNAL_API AudioEncodingOptions fromProto(const proto::AudioEncoding& 
 
 LIVEKIT_INTERNAL_API proto::VideoEncoding toProto(const VideoEncodingOptions& in);
 LIVEKIT_INTERNAL_API VideoEncodingOptions fromProto(const proto::VideoEncoding& in);
+
+LIVEKIT_INTERNAL_API proto::FecProtection toProto(const FecProtection& in);
+LIVEKIT_INTERNAL_API FecProtection fromProto(const proto::FecProtection& in);
 
 LIVEKIT_INTERNAL_API proto::TrackPublishOptions toProto(const TrackPublishOptions& in);
 LIVEKIT_INTERNAL_API TrackPublishOptions fromProto(const proto::TrackPublishOptions& in);
