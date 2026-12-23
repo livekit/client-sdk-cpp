@@ -110,8 +110,8 @@ public:
   /// takes effect when downstream FlexFEC is enabled on the server.
   ///
   /// @param protection Requested FEC protection.
-  /// @return True if the request was sent; false if the publication is not a
-  /// video track.
+  /// @return True if the server accepted the protection; false if the
+  /// publication is not a video track.
   /// @throws std::runtime_error if the publication has an invalid FFI handle or
   /// the FFI request fails.
   bool setFecProtection(const FecProtection& protection);
