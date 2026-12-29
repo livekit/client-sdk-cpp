@@ -67,28 +67,6 @@ protected:
   void TearDown() override { livekit::shutdown(); }
 };
 
-namespace {
-
-enum class LifecycleCallback {
-  Disconnected,
-  RoomEos,
-};
-
-class UnitLifecycleTrackingDelegate : public RoomDelegate {
-public:
-  void onDisconnected(Room&, const DisconnectedEvent& event) override {
-    reason = event.reason;
-    callbacks.push_back(LifecycleCallback::Disconnected);
-  }
-
-  void onRoomEos(Room&, const RoomEosEvent&) override { callbacks.push_back(LifecycleCallback::RoomEos); }
-
-  std::vector<LifecycleCallback> callbacks;
-  DisconnectReason reason = DisconnectReason::Unknown;
-};
-
-} // namespace
-
 // Use a real FFI-owned resource as a handle-table sentinel. No server is needed
 // to verify that Room relinquishes ownership of a received packet's handle.
 TEST_F(RoomTest, ReceivedUserPacketReleasesOwnedHandle) {
@@ -409,9 +387,23 @@ TEST_F(RoomTest, RemoteParticipantLookupBeforeConnect) {
 }
 
 TEST_F(RoomTest, ServerDisconnectMarksDisconnectedBeforeEosTearsDownRoom) {
-  Room room;
-  UnitLifecycleTrackingDelegate delegate;
+  enum class LifecycleCallback { Disconnected, RoomEos };
+
+  class Delegate final : public RoomDelegate {
+  public:
+    void onDisconnected(Room&, const DisconnectedEvent& event) override {
+      reason = event.reason;
+      callbacks.push_back(LifecycleCallback::Disconnected);
+    }
+
+    void onRoomEos(Room&, const RoomEosEvent&) override { callbacks.push_back(LifecycleCallback::RoomEos); }
+
+    std::vector<LifecycleCallback> callbacks;
+    DisconnectReason reason = DisconnectReason::Unknown;
+  } delegate;
+
   std::atomic<int> listener_calls{0};
+  Room room;
   room.setDelegate(&delegate);
   RoomTestAccess::installConnectedListener(room, listener_calls);
 
@@ -450,9 +442,17 @@ TEST_F(RoomTest, ServerDisconnectMarksDisconnectedBeforeEosTearsDownRoom) {
 }
 
 TEST_F(RoomTest, DisconnectAfterServerDisconnectCleansUpWithoutDuplicateNotification) {
-  Room room;
-  UnitLifecycleTrackingDelegate delegate;
+  class Delegate final : public RoomDelegate {
+  public:
+    void onDisconnected(Room&, const DisconnectedEvent& event) override { reasons.push_back(event.reason); }
+
+    void onRoomEos(Room&, const RoomEosEvent&) override { ADD_FAILURE() << "Unexpected room EOS"; }
+
+    std::vector<DisconnectReason> reasons;
+  } delegate;
+
   std::atomic<int> listener_calls{0};
+  Room room;
   room.setDelegate(&delegate);
   RoomTestAccess::installConnectedListener(room, listener_calls);
 
@@ -463,9 +463,8 @@ TEST_F(RoomTest, DisconnectAfterServerDisconnectCleansUpWithoutDuplicateNotifica
 
   emitFfiEvent(disconnected_event);
 
-  ASSERT_EQ(delegate.callbacks.size(), 1);
-  EXPECT_EQ(delegate.callbacks[0], LifecycleCallback::Disconnected);
-  EXPECT_EQ(delegate.reason, DisconnectReason::RoomDeleted);
+  ASSERT_EQ(delegate.reasons.size(), 1);
+  EXPECT_EQ(delegate.reasons.front(), DisconnectReason::RoomDeleted);
   EXPECT_EQ(room.connectionState(), ConnectionState::Disconnected);
   EXPECT_TRUE(RoomTestAccess::hasRoomHandle(room));
 
@@ -473,7 +472,43 @@ TEST_F(RoomTest, DisconnectAfterServerDisconnectCleansUpWithoutDuplicateNotifica
   EXPECT_EQ(room.connectionState(), ConnectionState::Disconnected);
   EXPECT_FALSE(RoomTestAccess::hasRoomHandle(room));
   EXPECT_EQ(RoomTestAccess::listenerId(room), 0);
-  EXPECT_EQ(delegate.callbacks.size(), 1) << "onDisconnected must not fire twice";
+  EXPECT_EQ(delegate.reasons.size(), 1) << "onDisconnected must not fire twice";
+}
+
+TEST_F(RoomTest, TrackPublishedEvent) {
+  class Delegate final : public RoomDelegate {
+  public:
+    void onTrackPublished(Room&, const TrackPublishedEvent& event) override { track_published_event = event; }
+
+    TrackPublishedEvent track_published_event;
+  } delegate;
+
+  std::atomic<int> callbacks{0};
+  Room room;
+  RoomTestAccess::installConnectedListener(room, callbacks);
+  room.setDelegate(&delegate);
+
+  // Register the remote participant so the room can find it by identity.
+  proto::FfiEvent connected;
+  auto* participant = connected.mutable_room_event()->mutable_participant_connected()->mutable_info();
+  auto* sender = participant->mutable_info();
+  sender->set_identity("sender");
+  RoomTestAccess::dispatch(room, connected);
+
+  // Publish a track for that participant using the SID checked below.
+  proto::FfiEvent event;
+  auto* published = event.mutable_room_event()->mutable_track_published();
+  published->set_participant_identity(sender->identity());
+  auto* info = published->mutable_publication()->mutable_info();
+  info->set_sid("TR_camera");
+  RoomTestAccess::dispatch(room, event);
+
+  const auto& received = delegate.track_published_event;
+  ASSERT_NE(received.participant, nullptr);
+  EXPECT_EQ(received.participant->identity(), sender->identity());
+  ASSERT_NE(received.publication, nullptr);
+  EXPECT_EQ(received.publication->sid(), info->sid());
+  EXPECT_EQ(received.publication, received.participant->trackPublications().at(info->sid()));
 }
 
 } // namespace livekit::test
